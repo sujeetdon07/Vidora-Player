@@ -1,0 +1,382 @@
+<div class="library-page" [class.list-mode]="layoutMode() === 'list'" [class.in-selection-mode]="selectionMode()" (click)="closeContextMenu(); selectionMenuOpen.set(false)">
+
+  <!-- ===================================================== -->
+  <!-- HEADER: SELECTION MODE HEADER                         -->
+  <!-- ===================================================== -->
+  @if (selectionMode()) {
+    <header class="library-header selection-header">
+      <div class="header-left">
+        <button type="button" class="action-icon-btn close-selection-btn" (click)="exitSelectionMode()" title="Deselect All">
+          ✕
+        </button>
+        <div class="selection-count-badge">
+          <span class="count-num">{{ selectedCount() }}/{{ totalViewCount() }}</span>
+          <span class="count-label">Selected</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <!-- Play Queue Button -->
+        <button type="button" class="action-icon-btn play-queue-btn" (click)="playSelectedQueue()" title="Play selected videos">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+
+        <!-- Info / Details Button -->
+        <button type="button" class="action-icon-btn info-action-btn" (click)="showSelectedDetails()" title="Video Details">
+          <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+        </button>
+
+        <!-- Three-dot more options -->
+        <div class="selection-more-wrap" (click)="$event.stopPropagation()">
+          <button type="button" class="action-icon-btn" (click)="selectionMenuOpen.update(v => !v)" title="More options">
+            ⋮
+          </button>
+
+          @if (selectionMenuOpen()) {
+            <div class="selection-dropdown-menu">
+              <button (click)="playUsingExternal()">
+                <svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
+                Play using...
+              </button>
+              <button (click)="shareSelected()">
+                <svg viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92c0-1.61-1.31-2.92-2.92-2.92z"/></svg>
+                Share
+              </button>
+              <button (click)="hideSelected()">
+                <svg viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"/></svg>
+                Hide
+              </button>
+            </div>
+          }
+        </div>
+      </div>
+    </header>
+  }
+
+  <!-- ===================================================== -->
+  <!-- HEADER: STANDARD HEADER                               -->
+  <!-- ===================================================== -->
+  @else {
+    <header class="library-header">
+      <div class="header-left">
+        <button type="button" class="back-btn-header" aria-label="Go back" (click)="goBack()">
+          ←
+        </button>
+        <div class="folder-meta">
+          <h1>{{ selectedFolder() ? selectedFolder()!.name : 'All Videos' }}</h1>
+          <p>{{ selectedFolder() ? sortedFolderVideos().length : totalVideos() }} videos</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <!-- Search Input Toggle -->
+        <button type="button" class="action-icon-btn" (click)="toggleSearchMode()" [class.active]="searchActive()">
+          🔍
+        </button>
+
+        <!-- Favorite Folder toggle -->
+        <button type="button" class="action-icon-btn favorite-toggle-btn" [class.active]="isFolderFavorite()" (click)="toggleFolderFavorite()">
+          ❤️
+        </button>
+
+        <!-- Layout Toggle (Grid/List) -->
+        <button type="button" class="action-icon-btn layout-toggle-btn" (click)="toggleLayout()">
+          @if (layoutMode() === 'grid') {
+            <!-- List icon SVG -->
+            <svg viewBox="0 0 24 24"><path d="M4 14h6v-4H4v4zm0 5h6v-4H4v4zM4 9h6V5H4v4zm7 5h9v-4h-9v4zm0 5h9v-4h-9v4zM11 9h9V5h-9v4z"/></svg>
+          } @else {
+            <!-- Grid icon SVG -->
+            <svg viewBox="0 0 24 24"><path d="M4 11h5V5H4v6zm0 8h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-8h5V5h-5v6zm6-6v6h5V5h-5z"/></svg>
+          }
+        </button>
+      </div>
+    </header>
+  }
+
+  <!-- Dynamic Search Input row -->
+  @if (searchActive() && !selectionMode()) {
+    <div class="search-bar-row">
+      <div class="search-field-capsule">
+        <svg class="search-capsule-icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <input 
+          type="text" 
+          placeholder="Filter videos in this folder..." 
+          [value]="searchQuery()"
+          (input)="onSearch($event)"
+          class="folder-search-input"
+          autofocus
+        />
+        @if (searchQuery().trim() !== '') {
+          <button class="clear-capsule-btn" (click)="searchQuery.set('')">✕</button>
+        }
+      </div>
+      <button class="close-search-btn" (click)="searchQuery.set(''); toggleSearchMode()">Cancel</button>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- SORT BAR (Shown in list view)                         -->
+  <!-- ===================================================== -->
+  @if (!selectionMode()) {
+    <div class="sorting-toolbar">
+      <span class="sort-label">Sort:</span>
+      <button [class.active]="sortBy() === 'name'" (click)="setSorting('name')">
+        Name {{ sortBy() === 'name' ? (sortOrder() === 'asc' ? '↑' : '↓') : '' }}
+      </button>
+      <button [class.active]="sortBy() === 'size'" (click)="setSorting('size')">
+        Size {{ sortBy() === 'size' ? (sortOrder() === 'asc' ? '↑' : '↓') : '' }}
+      </button>
+      <button [class.active]="sortBy() === 'duration'" (click)="setSorting('duration')">
+        Length {{ sortBy() === 'duration' ? (sortOrder() === 'asc' ? '↑' : '↓') : '' }}
+      </button>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- CONTENT AREA                                          -->
+  <!-- ===================================================== -->
+  <main class="content-area">
+
+    <!-- EMPTY DIRECTORY STATE -->
+    @if (sortedFolderVideos().length === 0) {
+      <section class="empty-state">
+        <span class="icon">📭</span>
+        <p>No video files found inside this folder.</p>
+      </section>
+    }
+
+    <!-- VIDEOS CONTAINER LAYOUT -->
+    @else {
+      <div class="videos-container" [class.grid-layout]="layoutMode() === 'grid'" [class.list-layout]="layoutMode() === 'list'">
+        @for (video of sortedFolderVideos(); track video.id) {
+          
+          <div 
+            class="video-card-item" 
+            [class.is-selected]="selectedIds().has(video.id)"
+            (pointerdown)="onTouchStart($event, video)"
+            (pointerup)="onTouchEnd()"
+            (pointercancel)="onTouchEnd()"
+            (pointermove)="onTouchMove($event)"
+            (contextmenu)="$event.preventDefault(); handleLongPress(video)"
+            (click)="handleVideoClick(video)"
+          >
+            
+            <!-- Video Thumbnail Frame -->
+            <div class="thumbnail-frame">
+              @if (video.thumbnail) {
+                <img [src]="video.thumbnail" alt="" loading="lazy" />
+              } @else {
+                <div class="placeholder">🎬</div>
+              }
+
+              <!-- Selection Checkmark Circle Badge -->
+              @if (selectionMode()) {
+                <div class="selection-check-badge" [class.checked]="selectedIds().has(video.id)">
+                  @if (selectedIds().has(video.id)) {
+                    <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+                  }
+                </div>
+              }
+              
+              <!-- Red NEW badge overlay for unwatched videos -->
+              @if (getWatchedProgress(video.id) === 0 && !selectionMode()) {
+                <span class="new-alert-badge">NEW</span>
+              }
+
+              <!-- Duration stamp -->
+              @if (video.duration) {
+                <span class="duration-stamp">{{ formatDuration(video.duration) }}</span>
+              }
+
+              <!-- Watched progress indicator overlay -->
+              @if (getWatchedProgress(video.id) > 0) {
+                <div class="watched-progress-indicator">
+                  <div class="fill" [style.width.%]="getWatchedProgress(video.id)"></div>
+                </div>
+              }
+            </div>
+
+            <!-- Video Text details -->
+            <div class="video-details-frame">
+              <div class="details-left">
+                <h3 class="video-title">{{ video.title }}</h3>
+                @if (hasSubtitles(video)) {
+                  <span class="srt-indicator-badge">SRT</span>
+                }
+              </div>
+
+              @if (!selectionMode()) {
+                <button 
+                  type="button" 
+                  class="options-trigger-btn"
+                  (click)="openContextMenu($event, video); $event.stopPropagation()"
+                  aria-label="Options menu"
+                >
+                  ⋮
+                </button>
+              }
+            </div>
+
+          </div>
+
+        }
+      </div>
+    }
+
+  </main>
+
+  <!-- ===================================================== -->
+  <!-- BOTTOM / FOOTER ACTION BAR (IN SELECTION MODE)        -->
+  <!-- ===================================================== -->
+  @if (selectionMode()) {
+    <footer class="selection-footer-bar">
+      <!-- Select All / Deselect All -->
+      <button type="button" class="footer-action-btn" (click)="toggleSelectAll()" [title]="isAllSelected() ? 'Deselect All' : 'Select All'">
+        <div class="footer-btn-icon check-icon" [class.checked]="isAllSelected()">
+          <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+        </div>
+        <span>{{ isAllSelected() ? 'Deselect' : 'Select all' }}</span>
+      </button>
+
+      <!-- Move Button -->
+      <button type="button" class="footer-action-btn" (click)="moveSelected()" title="Move to folder">
+        <div class="footer-btn-icon">
+          <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+        </div>
+        <span>Move</span>
+      </button>
+
+      <!-- Copy Button -->
+      <button type="button" class="footer-action-btn" (click)="copySelected()" title="Copy to playlist">
+        <div class="footer-btn-icon">
+          <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+        </div>
+        <span>Copy</span>
+      </button>
+
+      <!-- Mark as Button -->
+      <button type="button" class="footer-action-btn" (click)="markAsFavorite()" title="Mark as Favorite">
+        <div class="footer-btn-icon">
+          <svg viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+        </div>
+        <span>Mark as</span>
+      </button>
+
+      <!-- Rename Button -->
+      <button type="button" class="footer-action-btn" (click)="renameSelected()" title="Rename">
+        <div class="footer-btn-icon">
+          <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+        </div>
+        <span>Rename</span>
+      </button>
+
+      <!-- Delete Button -->
+      <button type="button" class="footer-action-btn delete-action" (click)="deleteSelected()" title="Delete">
+        <div class="footer-btn-icon">
+          <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+        </div>
+        <span>Delete</span>
+      </button>
+    </footer>
+  }
+
+  <!-- Toast Notification Popup -->
+  @if (toastMessage()) {
+    <div class="toast-popup">
+      {{ toastMessage() }}
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- OPTIONS POPUP MENU DRAWER                             -->
+  <!-- ===================================================== -->
+  @if (activeMenuVideo(); as video) {
+    <div 
+      class="context-menu-popup" 
+      [style.left.px]="activeMenuX()" 
+      [style.top.px]="activeMenuY()"
+      (click)="$event.stopPropagation()"
+    >
+      @if (!playlistSelectActive()) {
+        <button (click)="openVideo(video)">▶ Play Video</button>
+        <button (click)="toggleFavorite(video)">
+          {{ isFavorite(video) ? '★ Remove Favorite' : '☆ Add Favorite' }}
+        </button>
+        <button (click)="showPlaylistSelection()">📁 Add to Playlist</button>
+        <button (click)="shareVideo(video)">🔗 Share Link</button>
+        <button (click)="renameVideo(video)">✏️ Rename file</button>
+        <button (click)="openInfoModal(video)">ℹ️ Details Info</button>
+        <div class="divider"></div>
+        <button class="destructive" (click)="deleteVideo(video)">🗑️ Delete File</button>
+      } @else {
+        <div class="submenu-header">
+          <button class="back-btn" (click)="playlistSelectActive.set(false)">← Back</button>
+          <span>Select Playlist</span>
+        </div>
+        <div class="submenu-list">
+          @if (playlists().length === 0) {
+            <p class="empty-msg">No playlists. Create one on the Home Screen first!</p>
+          } @else {
+            @for (p of playlists(); track p.id) {
+              <button class="p-btn" (click)="addVideoToPlaylist(p.id)">🎵 {{ p.name }}</button>
+            }
+          }
+        </div>
+      }
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- TECHNICAL FILE INFORMATION DETAIL CARD                -->
+  <!-- ===================================================== -->
+  @if (activeInfoVideo(); as video) {
+    <div class="modal-backdrop" (click)="closeInfoModal()">
+      <div class="info-modal-card" (click)="$event.stopPropagation()">
+        <header class="modal-header">
+          <h3>File Details</h3>
+          <button class="close-btn" (click)="closeInfoModal()">✕</button>
+        </header>
+
+        <div class="modal-body">
+          <div class="info-row">
+            <span class="label">Filename</span>
+            <span class="value">{{ video.title }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Storage Location</span>
+            <span class="value path">{{ video.src }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">File Size</span>
+            <span class="value">{{ formatSize(video.size) }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Duration</span>
+            <span class="value">{{ formatDuration(video.duration) }}</span>
+          </div>
+          @if (video.width && video.height) {
+            <div class="info-row">
+              <span class="label">Resolution</span>
+              <span class="value">{{ video.width }} x {{ video.height }}</span>
+            </div>
+          }
+          @if (video.mimeType) {
+            <div class="info-row">
+              <span class="label">Format</span>
+              <span class="value">{{ video.mimeType }}</span>
+            </div>
+          }
+          <div class="info-row">
+            <span class="label">Folder Category</span>
+            <span class="value">{{ video.folderName || 'Other' }}</span>
+          </div>
+        </div>
+
+        <footer class="modal-footer">
+          <button class="primary-button" (click)="closeInfoModal()">Close</button>
+        </footer>
+      </div>
+    </div>
+  }
+
+</div>

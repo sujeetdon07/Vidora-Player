@@ -1,0 +1,495 @@
+<div
+  class="player-page"
+  [class.night-mode]="isNightMode()"
+  [class.player-locked]="isLocked()"
+  [class.native-active]="!isWeb"
+>
+
+  <!-- ========================================================= -->
+  <!-- BRIGHTNESS OVERLAY LAYER                                  -->
+  <!-- ========================================================= -->
+  <div 
+    class="brightness-overlay" 
+    [style.opacity]="1 - brightnessLevel()"
+  ></div>
+
+  @if (isNightMode()) {
+    <div class="night-mode-overlay"></div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- NATIVE/WEB VIDEO VIEW CONTAINER                           -->
+  <!-- ========================================================= -->
+  <div
+    class="video-container"
+    (click)="handleVideoTap($event)"
+    (touchstart)="handleTouchStart($event)"
+    (touchmove)="handleTouchMove($event)"
+    (touchend)="handleTouchEnd()"
+  >
+    <!-- Anchor where the PlayerService mounts either native ExoPlayer or fallback HTML5 video -->
+    <div 
+      #videoContainer 
+      class="native-player-container"
+      [style.transform]="'rotate(' + rotationAngle() + 'deg)'"
+      [style.transformOrigin]="'center'"
+    ></div>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- CUSTOM SUBTITLE CAPTIONS DISPLAY LAYER                    -->
+  <!-- ========================================================= -->
+  @if (isCaptionsEnabled() && currentSubtitleCue(); as cue) {
+    <div class="subtitle-overlay-area" [class]="'position-' + subtitlePosition()">
+      <div 
+        class="subtitle-bubble"
+        [class]="'size-' + subtitleSize() + ' color-' + subtitleColor() + ' bg-' + subtitleBackground()"
+      >
+        {{ cue.text }}
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- TEMPORARY GESTURE LEVEL INDICATORS                        -->
+  <!-- ========================================================= -->
+  @if (gestureVisible()) {
+    <div class="gesture-overlay">
+      <div class="gesture-indicator-card">
+        @if (gestureType() === 'volume') {
+          <span class="g-icon">🔊</span>
+          <span class="g-label">Volume</span>
+          <span class="g-val">{{ gestureValue() }}%</span>
+          <div class="g-progress-bar"><div class="fill" [style.width.%]="gestureValue()"></div></div>
+        }
+        @if (gestureType() === 'brightness') {
+          <span class="g-icon">☀️</span>
+          <span class="g-label">Brightness</span>
+          <span class="g-val">{{ gestureValue() }}%</span>
+          <div class="g-progress-bar"><div class="fill" [style.width.%]="gestureValue()"></div></div>
+        }
+        @if (gestureType() === 'seek') {
+          <span class="g-icon">↔</span>
+          <span class="g-label">Seek Preview</span>
+          <span class="g-val">
+            {{ formatTime(dragSeekTime()) }}
+          </span>
+          <p class="g-seek-delta">
+            ({{ gestureValue() >= 0 ? '+' : '' }}{{ Math.round(gestureValue()) }}s)
+          </p>
+        }
+      </div>
+    </div>
+  }
+
+  <!-- Double Tap Seek indicator animation layers -->
+  @if (doubleTapIndicator() === 'left') {
+    <div class="double-tap-ripple left">
+      <div class="ripple-content">
+        <span class="ripple-icon">⏪</span>
+        <span>-{{ settings().doubleTapDuration }}s</span>
+      </div>
+    </div>
+  }
+  @if (doubleTapIndicator() === 'right') {
+    <div class="double-tap-ripple right">
+      <div class="ripple-content">
+        <span>+{{ settings().doubleTapDuration }}s</span>
+        <span class="ripple-icon">⏩</span>
+      </div>
+    </div>
+  }
+
+  <!-- Long Press 2x speed indicator -->
+  @if (showSpeed2xIndicator()) {
+    <div class="longpress-speed-indicator">
+      <span>2.0x Playback Speed ⏩</span>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- SCREEN LOCK / UNLOCK SINGLE OVERLAY BUTTON                -->
+  <!-- ========================================================= -->
+  @if (isLocked()) {
+    <button 
+      class="floating-unlock-btn" 
+      type="button" 
+      (click)="toggleLock()"
+      aria-label="Unlock screen"
+    >
+      🔒
+    </button>
+  }
+
+  <!-- ========================================================= -->
+  <!-- PLAYER OVERLAY INTERFACE                                  -->
+  <!-- ========================================================= -->
+  @if (!isLocked() && controlsVisible() && !showResumePrompt()) {
+    <div class="player-overlay" (click)="showControls()">
+      
+      <!-- TOP BAR CONTROLS -->
+      <div class="player-top-controls">
+        <button type="button" class="back-btn-overlay" (click)="goBack()">
+          <!-- SVG arrow left -->
+          <svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+        </button>
+        
+        <div class="title-meta">
+          <h2>{{ currentVideo?.title || 'No file selected' }}</h2>
+        </div>
+
+        <div class="top-actions">
+          <!-- Audio Selection -->
+          <button type="button" class="ctrl-btn-top" (click)="toggleAudioSelector()" title="Audio tracks">
+            <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+          </button>
+          
+          <!-- CC selector toggle -->
+          <button type="button" class="ctrl-btn-top" [class.active]="isCaptionsEnabled()" (click)="toggleSubSelector()" title="Subtitles & Audio">
+            <svg viewBox="0 0 24 24"><path d="M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/></svg>
+          </button>
+
+          <!-- HW decoder icon badge -->
+          <button type="button" class="hw-badge-top" (click)="toggleDecoderSelector()">
+            {{ selectedDecoder() }}
+          </button>
+
+          <!-- Options -->
+          <button type="button" class="ctrl-btn-top" (click)="toggleInfoModal()" title="Information">
+            <svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2v6c0 1.1.9 2 2 2s2-.9 2-2v-6c0-1.1-.9-2-2-2z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- CENTER OVERLAY UTILITY BAR BAR -->
+      <div class="center-utility-row">
+        @if (showUtilityBar()) {
+          <div class="utility-bar">
+            <!-- 1. Equalizer / Settings circular button -->
+            <button class="util-btn" (click)="toggleSettings()" title="Equalizer">
+              <svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zm0-12v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+            </button>
+
+            <!-- 2. Speed selector (displays current rate like 1X) -->
+            <button class="util-btn speed-indicator-btn" (click)="toggleSpeedSelector()" title="Playback Speed">
+              {{ playbackSpeed() }}x
+            </button>
+
+            <!-- 3. Frame / Aspect ratio selector circular button -->
+            <button class="util-btn" (click)="toggleAspectSelector()" title="Aspect Ratio">
+              <svg viewBox="0 0 24 24"><path d="M15 21h5c1.1 0 2-.9 2-2v-5h-2v4h-3v3zM9 21H4c-1.1 0-2-.9-2-2v-5h2v4h3v3zM22 10V5c0-1.1-.9-2-2-2h-5v2h3v3h2zM9 3H4c-1.1 0-2 .9-2 2v5h2V6h3V3z"/></svg>
+            </button>
+
+            <!-- 4. Headphones / Background audio play toggle -->
+            <button class="util-btn" (click)="toggleNightMode()" [class.active]="isNightMode()" title="Night Mode">
+              <svg viewBox="0 0 24 24"><path d="M12 22c5.52 0 10-4.48 10-10S17.52 2 12 2 2 6.48 2 12s4.48 10 10 10zm0-18c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6 2.69-6 6-6z"/></svg>
+            </button>
+
+            <!-- 5. Rotation button -->
+            <button class="util-btn rotation-toggle" (click)="toggleRotation()" title="Rotate video 90°">
+              <svg viewBox="0 0 24 24"><path d="M16.48 12.52c.05-.17.07-.34.07-.52 0-.85-.53-1.57-1.28-1.87L12 8.78V4.83c0-.45-.54-.67-.85-.35L6.34 9.3c-.2.2-.2.51 0 .71l4.81 4.81c.31.31.85.09.85-.35v-3.79l2.45.98c.38.15.65.51.65.92 0 .09-.01.18-.04.26l-1.07 3.2c-.12.35.07.73.41.85s.73-.07.85-.41l1.07-3.26z"/></svg>
+            </button>
+          </div>
+        }
+        <!-- Collapse / Expand chevron trigger -->
+        <button class="collapse-trigger" (click)="toggleUtilityBar()" [title]="showUtilityBar() ? 'Collapse settings' : 'Expand settings'">
+          {{ showUtilityBar() ? '‹' : '›' }}
+        </button>
+      </div>
+
+      <!-- BOTTOM BAR CONTROLS -->
+      <div class="player-bottom-controls">
+        
+        <!-- Progress Range row (blue colors seek slider) -->
+        <div class="progress-row">
+          <span class="time-label">{{ formatTime(currentTime()) }}</span>
+          
+          <div class="seek-slider-container">
+            <input 
+              type="range" 
+              min="0" 
+              [max]="duration() || 0" 
+              [value]="currentTime()" 
+              (input)="seekSlider($event)" 
+              class="seek-slider-blue"
+              aria-label="Seek timeline"
+            />
+          </div>
+          
+          <span class="time-label">{{ formatTime(duration()) }}</span>
+        </div>
+
+        <!-- Controls Toolbar row -->
+        <div class="toolbar-row">
+          
+          <!-- Bottom Left (padlock button) -->
+          <div class="tool-group left">
+            <button type="button" class="tool-btn-bottom lock-toggle" (click)="toggleLock()" title="Lock screen">
+              🔒
+            </button>
+          </div>
+
+          <!-- Bottom Center (Prev, Rewind, Play/Pause, Forward, Next) -->
+          <div class="tool-group center">
+            <button type="button" class="playback-btn-bottom prev" [disabled]="!canGoPrevious()" (click)="playPrevious()" aria-label="Previous">
+              <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+            </button>
+            
+            <button type="button" class="play-pause-btn-bottom" (click)="togglePlay()" [aria-label]="isPlaying() ? 'Pause' : 'Play'">
+              @if (isPlaying()) {
+                <!-- Pause Icon SVG -->
+                <svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+              } @else {
+                <!-- Play Icon SVG -->
+                <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              }
+            </button>
+
+            <button type="button" class="playback-btn-bottom next" [disabled]="!canGoNext()" (click)="playNext()" aria-label="Next">
+              <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+          </div>
+
+          <!-- Bottom Right (Subtitles track selection shortcut, PIP) -->
+          <div class="tool-group right">
+            <!-- Crop aspect Mode -->
+            <button type="button" class="tool-btn-bottom" (click)="toggleAspectSelector()" title="Resize aspect">
+              <svg viewBox="0 0 24 24"><path d="M7 19h10V5H7v14zm0-16h10c1.1 0 2 .9 2 2v14c0 1.1-.9 2-2 2H7c-1.1 0-2-.9-2-2V5c0-1.1.9-2 2-2z"/></svg>
+            </button>
+            <!-- Screen Orientation landscape toggle -->
+            <button type="button" class="tool-btn-bottom" (click)="playerService.toggleFullscreen()" title="Rotate Screen / Landscape Mode">
+              <svg viewBox="0 0 24 24"><path d="M7 19h10V5H7v14zm0-16h10c1.1 0 2 .9 2 2v14c0 1.1-.9 2-2 2H7c-1.1 0-2-.9-2-2V5c0-1.1.9-2 2-2z" transform="rotate(90 12 12)"/></svg>
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- RESUME PLAYBACK PROMPT MODAL                              -->
+  <!-- ========================================================= -->
+  @if (showResumePrompt()) {
+    <div class="dialog-backdrop">
+      <div class="glassmorphic-card">
+        <h3>Resume Watch</h3>
+        <p>Would you like to resume from where you left off?</p>
+        <span class="resume-time">Saved Position: {{ formatTime(historyService.getProgress(currentVideo?.id || '')) }}</span>
+        
+        <div class="card-buttons">
+          <button class="primary" (click)="resumeVideo()">Resume Playback</button>
+          <button class="secondary" (click)="restartVideo()">Restart Fresh</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- AUTOPLAY NEXT COUNTDOWN CARD                              -->
+  <!-- ========================================================= -->
+  @if (autoplayCountdown() !== null) {
+    <div class="dialog-backdrop">
+      <div class="glassmorphic-card autoplay-card">
+        <span class="eyebrow">UP NEXT</span>
+        <h3>{{ playlist()[currentIndex + 1]?.title || 'Next video' }}</h3>
+        
+        <div class="countdown-circle">
+          <span class="num">{{ autoplayCountdown() }}</span>
+        </div>
+
+        <div class="card-buttons">
+          <button class="primary" (click)="clearAutoplayCountdown(); playNext()">Play Now</button>
+          <button class="secondary" (click)="clearAutoplayCountdown()">Cancel</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- SUBTITLE SELECTOR SETTINGS PANEL                          -->
+  <!-- ========================================================= -->
+  @if (showSubSelector()) {
+    <div class="options-drawer-backdrop" (click)="toggleSubSelector()">
+      <div class="options-drawer" (click)="$event.stopPropagation()">
+        <header class="drawer-head">
+          <h3>Subtitle & Captions</h3>
+          <button class="close" (click)="toggleSubSelector()">✕</button>
+        </header>
+
+        <div class="drawer-body">
+          <div class="drawer-row file-loader">
+            <span class="row-label">Caption Track</span>
+            <div class="track-picker-row">
+              @if (activeSubfileName()) {
+                <span class="loaded-name">{{ activeSubfileName() }}</span>
+                <button class="unload-btn" (click)="clearLoadedSubtitles()">Turn Off</button>
+              } @else {
+                <button class="load-btn" (click)="pickSubtitleFile()">📂 Load SRT/VTT file</button>
+              }
+            </div>
+          </div>
+
+          <div class="drawer-row">
+            <span class="row-label">Enable Captions</span>
+            <div class="switch" [class.active]="isCaptionsEnabled()" (click)="isCaptionsEnabled.set(!isCaptionsEnabled())">
+              <div class="thumb"></div>
+            </div>
+          </div>
+
+          <div class="drawer-row">
+            <span class="row-label">Subtitle Sync Delay</span>
+            <div class="sync-actions">
+              <button (click)="adjustSubDelay(-0.5)">-0.5s</button>
+              <span class="delay-val">{{ subtitleDelay() >= 0 ? '+' : '' }}{{ subtitleDelay().toFixed(1) }}s</span>
+              <button (click)="adjustSubDelay(0.5)">+0.5s</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- AUDIO TRACKS SELECTOR PANEL                               -->
+  <!-- ========================================================= -->
+  @if (showAudioSelector()) {
+    <div class="options-drawer-backdrop" (click)="toggleAudioSelector()">
+      <div class="options-drawer list-drawer" (click)="$event.stopPropagation()">
+        <header class="drawer-head">
+          <h3>Select Audio Track</h3>
+          <button class="close" (click)="toggleAudioSelector()">✕</button>
+        </header>
+        <div class="drawer-body list-body">
+          @for (track of realAudioTracks(); track track.index) {
+            <button 
+              class="track-item" 
+              [class.active]="track.isSelected"
+              (click)="selectTrack(track)"
+            >
+              <span class="check">{{ track.isSelected ? '✓' : '' }}</span>
+              <span class="name">{{ track.name }}</span>
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- DECODER SELECTOR PANEL                                    -->
+  <!-- ========================================================= -->
+  @if (showDecoderSelector()) {
+    <div class="options-drawer-backdrop" (click)="toggleDecoderSelector()">
+      <div class="options-drawer list-drawer" (click)="$event.stopPropagation()">
+        <header class="drawer-head">
+          <h3>Select Decoder</h3>
+          <button class="close" (click)="toggleDecoderSelector()">✕</button>
+        </header>
+        <div class="drawer-body list-body">
+          @for (mode of ['HW', 'SW', 'HW+']; track mode) {
+            <button 
+              class="track-item" 
+              [class.active]="selectedDecoder() === mode"
+              (click)="selectDecoder(mode)"
+            >
+              <span class="check">{{ selectedDecoder() === mode ? '✓' : '' }}</span>
+              <span class="name">{{ mode }} Decoder ({{ mode === 'SW' ? 'Software' : 'Hardware Acceleration' }})</span>
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- PLAYBACK SPEED SELECTOR PANEL                            -->
+  <!-- ========================================================= -->
+  @if (showSpeedSelector()) {
+    <div class="options-drawer-backdrop" (click)="toggleSpeedSelector()">
+      <div class="options-drawer list-drawer" (click)="$event.stopPropagation()">
+        <header class="drawer-head">
+          <h3>Playback Speed</h3>
+          <button class="close" (click)="toggleSpeedSelector()">✕</button>
+        </header>
+        <div class="drawer-body list-body">
+          @for (rate of [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4]; track rate) {
+            <button 
+              class="track-item" 
+              [class.active]="playbackSpeed() === rate"
+              (click)="selectSpeed(rate)"
+            >
+              <span class="check">{{ playbackSpeed() === rate ? '✓' : '' }}</span>
+              <span class="name">{{ rate === 1 ? '1.0x (Normal)' : rate + 'x' }}</span>
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- ASPECT RATIO SELECTOR PANEL                              -->
+  <!-- ========================================================= -->
+  @if (showAspectSelector()) {
+    <div class="options-drawer-backdrop" (click)="toggleAspectSelector()">
+      <div class="options-drawer list-drawer" (click)="$event.stopPropagation()">
+        <header class="drawer-head">
+          <h3>Aspect Ratio</h3>
+          <button class="close" (click)="toggleAspectSelector()">✕</button>
+        </header>
+        <div class="drawer-body list-body">
+          @for (mode of ['fit', 'crop', 'stretch', '16:9', '4:3']; track mode) {
+            <button 
+              class="track-item" 
+              [class.active]="screenMode() === mode"
+              (click)="selectAspectRatio(mode)"
+            >
+              <span class="check">{{ screenMode() === mode ? '✓' : '' }}</span>
+              <span class="name">{{ mode.toUpperCase() }}</span>
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- TECHNICAL MEDIA INFO OVERLAY                              -->
+  <!-- ========================================================= -->
+  @if (showInfoModal()) {
+    <div class="modal-backdrop" (click)="toggleInfoModal()">
+      <div class="info-modal-card" (click)="$event.stopPropagation()">
+        <header class="modal-header">
+          <h3>Media Information</h3>
+          <button class="close-btn" (click)="toggleInfoModal()">✕</button>
+        </header>
+        
+        <div class="modal-body">
+          <div class="info-row">
+            <span class="label">Video Title</span>
+            <span class="value">{{ currentVideo?.title }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Location</span>
+            <span class="value path">{{ currentVideo?.src }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Duration</span>
+            <span class="value">{{ formatTime(duration()) }}</span>
+          </div>
+          <div class="info-row">
+            <span class="label">Resolution</span>
+            <span class="value">{{ currentVideo?.width || 1920 }} x {{ currentVideo?.height || 1080 }}</span>
+          </div>
+        </div>
+        
+        <footer class="modal-footer">
+          <button class="primary-button" (click)="toggleInfoModal()">Close</button>
+        </footer>
+      </div>
+    </div>
+  }
+
+</div>

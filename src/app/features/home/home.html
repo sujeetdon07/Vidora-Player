@@ -1,0 +1,294 @@
+<div class="home-page" [class.theme-light]="isLight()">
+  
+  <!-- ===================================================== -->
+  <!-- HEADER                                                -->
+  <!-- ===================================================== -->
+  <header class="home-header">
+    <div class="header-brand-title">
+      <h1>Vidora Player</h1>
+    </div>
+
+    <div class="header-actions">
+      <button class="icon-btn search-trigger" (click)="toggleSearch()" [class.active]="searchActive()" aria-label="Search">
+        <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+      </button>
+      <button class="icon-btn playlist-trigger" (click)="togglePlaylists()" aria-label="Playlists">
+        <svg viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/></svg>
+      </button>
+      <button class="icon-btn settings-trigger" (click)="toggleSettings()" aria-label="Settings">
+        <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===================================================== -->
+  <!-- SEARCH WINDOW OVERLAY                                 -->
+  <!-- ===================================================== -->
+  @if (searchActive()) {
+    <div class="search-overlay">
+      <div class="search-modal">
+        
+        <div class="search-header-bar">
+          <button class="search-back-btn" (click)="toggleSearch()" aria-label="Close search">
+            ←
+          </button>
+          <div class="search-input-wrapper">
+            <svg class="search-icon-svg" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <input 
+              type="text" 
+              placeholder="Search videos by title or folder..." 
+              [value]="searchQuery()"
+              (input)="onSearchInput($event)"
+              class="search-text-input"
+              autofocus
+            />
+            @if (searchQuery().trim() !== '') {
+              <button class="clear-search-btn" (click)="clearSearch()">✕</button>
+            }
+          </div>
+          <button class="close-search-modal-btn" (click)="toggleSearch()">Cancel</button>
+        </div>
+
+        <div class="search-body">
+          @if (searchQuery().trim() === '') {
+            <div class="search-prompt-state">
+              <div class="prompt-icon-bubble">🔍</div>
+              <h4>Search Your Videos</h4>
+              <p>Type keywords to quickly find videos across all folders</p>
+            </div>
+          } @else if (searchResults().length === 0) {
+            <div class="search-empty-state">
+              <div class="empty-icon-bubble">📭</div>
+              <h4>No matches found</h4>
+              <p>No video matches for "{{ searchQuery() }}"</p>
+            </div>
+          } @else {
+            <div class="search-results-header">
+              <span>Found {{ searchResults().length }} video{{ searchResults().length > 1 ? 's' : '' }}</span>
+            </div>
+            <div class="search-results-list">
+              @for (video of searchResults(); track video.id) {
+                <div class="search-result-row" (click)="openVideo(video)">
+                  <div class="result-thumb-box">
+                    @if (video.thumbnail) {
+                      <img [src]="video.thumbnail" alt="" />
+                    } @else {
+                      <div class="placeholder-icon">🎬</div>
+                    }
+                    @if (video.duration) {
+                      <span class="duration-pill">{{ formatDuration(video.duration) }}</span>
+                    }
+                  </div>
+                  <div class="result-meta-box">
+                    <h4 class="result-title">{{ video.title }}</h4>
+                    <div class="result-sub-info">
+                      <span class="folder-tag">📁 {{ video.folderName || 'Other' }}</span>
+                      @if (video.size) {
+                        <span class="size-tag">{{ formatSize(video.size) }}</span>
+                      }
+                    </div>
+                  </div>
+                  <button class="play-action-btn" aria-label="Play">▶</button>
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+      </div>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- MAIN DISPLAY SCENE (LOCAL FOLDERS & HISTORY)          -->
+  <!-- ===================================================== -->
+  <main class="content-panel">
+    
+    <!-- Top Continue Watching Card -->
+    @if (continueWatchingSingle(); as item) {
+      <div class="continue-watching-section">
+        <div class="continue-card" (click)="resumeHistoryVideo(item)" [title]="'Continue watching: ' + item.title">
+          <div class="card-thumb">
+            @if (item.thumbnail) {
+              <img [src]="item.thumbnail" alt="{{ item.title }}" />
+            } @else {
+              <div class="placeholder">
+                <span class="placeholder-icon">🎬</span>
+              </div>
+            }
+
+            <!-- Centered Play Button on Thumbnail -->
+            <div class="center-play-overlay">
+              <div class="center-play-btn" [style.background]="activeThemeColor().gradient">
+                <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              </div>
+            </div>
+
+            <!-- Progress bar & Duration Badge -->
+            <div class="progress-bar-container">
+              <div class="progress-fill" [style.width.%]="item.watchedPercentage"></div>
+            </div>
+            <span class="duration-badge">{{ formatDuration(item.duration) }}</span>
+          </div>
+          
+          <button 
+            type="button" 
+            class="card-options-trigger" 
+            (click)="$event.stopPropagation(); deletePlaylist($event, item.videoId)"
+            title="Remove from history"
+          >
+            ⋮
+          </button>
+        </div>
+      </div>
+    }
+
+    <!-- Vertical Folders List -->
+    <div class="folders-list-section">
+      @for (folder of folders(); track folder.name) {
+        <div class="folder-list-item" (click)="openFolder(folder.name)">
+          
+          <div class="folder-icon-box">
+            <svg class="folder-svg-icon" viewBox="0 0 24 24">
+              <path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/>
+            </svg>
+            @if (getNewVideosCount(folder.name) > 0) {
+              <span class="folder-badge-dot">{{ getNewVideosCount(folder.name) }}</span>
+            }
+          </div>
+
+          <div class="folder-text">
+            <h4 class="folder-title" [class.blue-highlight]="folder.name === 'Download' || folder.name === 'Downloads'">
+              {{ folder.name }}
+            </h4>
+            <p class="folder-subtitle">{{ folder.count }} videos</p>
+          </div>
+          
+        </div>
+      }
+    </div>
+
+  </main>
+
+  <!-- ===================================================== -->
+  <!-- PLAYLISTS LIST DRAW BAR                               -->
+  <!-- ===================================================== -->
+  @if (playlistsActive()) {
+    <div class="drawer-overlay" (click)="togglePlaylists()">
+      <div class="drawer-container" (click)="$event.stopPropagation()">
+        <header class="drawer-header">
+          <h3>Local Playlists</h3>
+          <button class="close-btn" (click)="togglePlaylists()">✕</button>
+        </header>
+
+        <div class="drawer-content">
+          <div class="new-playlist-box">
+            <input #pName type="text" placeholder="Create new playlist..." (keyup.enter)="createPlaylist(pName)"/>
+            <button (click)="createPlaylist(pName)">Add</button>
+          </div>
+
+          <div class="playlist-list">
+            @if (playlists().length === 0) {
+              <div class="empty-playlists">
+                <p>No playlists created yet.</p>
+              </div>
+            } @else {
+              @for (playlist of playlists(); track playlist.id) {
+                <div class="playlist-item" (click)="openPlaylist(playlist)">
+                  <span class="p-icon">📂</span>
+                  <div class="p-info">
+                    <h4>{{ playlist.name }}</h4>
+                    <p>{{ playlist.videos.length }} videos</p>
+                  </div>
+                  <button class="delete-p" (click)="deletePlaylist($event, playlist.id)">🗑️</button>
+                </div>
+              }
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- APP PREFERENCES SETTINGS DRAW BAR                     -->
+  <!-- ===================================================== -->
+  @if (settingsActive()) {
+    <div class="drawer-overlay" (click)="toggleSettings()">
+      <div class="drawer-container settings-drawer" (click)="$event.stopPropagation()">
+        <header class="drawer-header">
+          <h3>Preferences</h3>
+          <button class="close-btn" (click)="toggleSettings()">✕</button>
+        </header>
+
+        <div class="drawer-content">
+          
+          <div class="settings-group">
+            <div class="group-title">Player Core</div>
+            
+            <div class="setting-item">
+              <label>Playback Speed</label>
+              <select [value]="settings().defaultSpeed" (change)="updateSetting('defaultSpeed', +$any($event.target).value)">
+                <option value="0.5">0.5x</option>
+                <option value="1">1.0x (Normal)</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2.0x</option>
+              </select>
+            </div>
+
+            <div class="setting-item">
+              <label>Double-Tap Seek</label>
+              <select [value]="settings().doubleTapDuration" (change)="updateSetting('doubleTapDuration', +$any($event.target).value)">
+                <option value="5">5s</option>
+                <option value="10">10s</option>
+                <option value="15">15s</option>
+              </select>
+            </div>
+
+            <div class="setting-item">
+              <label>Autoplay Next</label>
+              <div class="toggle-btn" [class.active]="settings().autoplay" (click)="updateSetting('autoplay', !settings().autoplay)">
+                <div class="slider"></div>
+              </div>
+            </div>
+
+            <div class="setting-item">
+              <label>Resume watching</label>
+              <div class="toggle-btn" [class.active]="settings().resumePlayback" (click)="updateSetting('resumePlayback', !settings().resumePlayback)">
+                <div class="slider"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <div class="group-title">Appearance & Aesthetics</div>
+
+            <div class="theme-nav-card" (click)="openThemePage()">
+              <div class="theme-card-left">
+                <div class="theme-icon-wrap" [style.background]="activeThemeColor().gradient">
+                  🎨
+                </div>
+                <div class="theme-text">
+                  <div class="theme-title-row">
+                    <span class="theme-title">App Theme</span>
+                    <span class="theme-mode-tag">{{ themeMode().toUpperCase() }}</span>
+                  </div>
+                  <span class="theme-subtitle">Adaptive, Light, Dark & 36 Classic Colors</span>
+                </div>
+              </div>
+
+              <div class="theme-card-right">
+                <div class="theme-preview-dot" [style.background]="activeThemeColor().hex"></div>
+                <span class="theme-active-name">{{ activeThemeColor().name }}</span>
+                <span class="theme-chevron">›</span>
+              </div>
+            </div>
+          </div>
+
+          <button class="reset-settings" (click)="resetSettings()">Reset Defaults</button>
+        </div>
+      </div>
+    </div>
+  }
+
+</div>
