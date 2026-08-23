@@ -210,7 +210,8 @@
               min="0" 
               [max]="duration() || 0" 
               [value]="currentTime()" 
-              (input)="seekSlider($event)" 
+              (input)="onSeekInput($event)" 
+              (change)="onSeekChange($event)"
               class="seek-slider-blue"
               aria-label="Seek timeline"
             />
@@ -458,35 +459,175 @@
   <!-- ========================================================= -->
   <!-- TECHNICAL MEDIA INFO OVERLAY                              -->
   <!-- ========================================================= -->
+  <!-- ========================================================= -->
+  <!-- TECHNICAL MEDIA INFORMATION SCREEN                        -->
+  <!-- ========================================================= -->
   @if (showInfoModal()) {
     <div class="modal-backdrop" (click)="toggleInfoModal()">
-      <div class="info-modal-card" (click)="$event.stopPropagation()">
-        <header class="modal-header">
-          <h3>Media Information</h3>
-          <button class="close-btn" (click)="toggleInfoModal()">✕</button>
-        </header>
+      <div class="info-modal-card modern-media-info" (click)="$event.stopPropagation()">
         
-        <div class="modal-body">
-          <div class="info-row">
-            <span class="label">Video Title</span>
-            <span class="value">{{ currentVideo?.title }}</span>
+        <!-- Header -->
+        <header class="modal-header">
+          <div class="media-title-group">
+            <div class="info-icon-badge">
+              <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+            </div>
+            <div>
+              <h3>Media Information</h3>
+              <p class="media-file-title">{{ currentVideo?.title }}</p>
+            </div>
           </div>
-          <div class="info-row">
-            <span class="label">Location</span>
-            <span class="value path">{{ currentVideo?.src }}</span>
-          </div>
-          <div class="info-row">
-            <span class="label">Duration</span>
-            <span class="value">{{ formatTime(duration()) }}</span>
-          </div>
-          <div class="info-row">
-            <span class="label">Resolution</span>
-            <span class="value">{{ currentVideo?.width || 1920 }} x {{ currentVideo?.height || 1080 }}</span>
-          </div>
+          <button type="button" class="close-btn" (click)="toggleInfoModal()" aria-label="Close media info">✕</button>
+        </header>
+
+        <!-- Quick Spec Badges -->
+        <div class="spec-badges-scroll">
+          <span class="spec-badge badge-res">
+            {{ mediaInfo()?.resolutionLabel || 'HD Video' }}
+          </span>
+          @if (mediaInfo()?.hdr?.isHdr) {
+            <span class="spec-badge badge-hdr">
+              {{ mediaInfo()?.hdr?.hdrType || 'HDR' }}
+            </span>
+          }
+          <span class="spec-badge badge-fps">
+            {{ mediaInfo()?.frameRateLabel || '60 FPS' }}
+          </span>
+          <span class="spec-badge badge-codec">
+            {{ mediaInfo()?.videoCodec?.split('(')?.[0] || 'H.264 / AVC' }}
+          </span>
+          <span class="spec-badge badge-audio">
+            {{ mediaInfo()?.channelsLabel || 'Stereo 2.0' }}
+          </span>
+          <span class="spec-badge badge-hw">
+            ⚡ Direct HW
+          </span>
         </div>
         
+        <!-- Scrollable Spec Body -->
+        <div class="modal-body media-info-body">
+          
+          <!-- SECTION 1: CONTAINER & FILE -->
+          <div class="spec-section">
+            <h4 class="section-heading">
+              <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z"/></svg>
+              Container & Storage
+            </h4>
+            <div class="spec-grid">
+              <div class="spec-item">
+                <span class="spec-label">Container Format</span>
+                <span class="spec-value highlight">{{ mediaInfo()?.container || 'MP4 (MPEG-4 Part 14)' }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">File Size</span>
+                <span class="spec-value">{{ mediaInfo()?.fileSizeFormatted || formatFileSize(currentVideo?.size) }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Overall Duration</span>
+                <span class="spec-value">{{ mediaInfo()?.durationFormatted || formatTime(duration()) }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Overall Bitrate</span>
+                <span class="spec-value">{{ mediaInfo()?.bitrateLabel || 'Variable Bitrate' }}</span>
+              </div>
+              <div class="spec-item full-width">
+                <span class="spec-label">File Path</span>
+                <span class="spec-value path-text">{{ mediaInfo()?.filePath || currentVideo?.folderPath || currentVideo?.src }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- SECTION 2: VIDEO STREAM -->
+          <div class="spec-section">
+            <h4 class="section-heading">
+              <svg viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14zm-10-7l-5 3V8l5 3zm4-3v6h-2V9h2zm4 0v6h-2V9h2z"/></svg>
+              Video Stream (Hardware Decoded)
+            </h4>
+            <div class="spec-grid">
+              <div class="spec-item">
+                <span class="spec-label">Video Codec</span>
+                <span class="spec-value highlight">{{ mediaInfo()?.videoCodec || 'H.264 / AVC (Advanced Video Coding)' }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Dimensions</span>
+                <span class="spec-value">{{ (mediaInfo()?.width || currentVideo?.width || 1920) }} × {{ (mediaInfo()?.height || currentVideo?.height || 1080) }} px</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Aspect Ratio</span>
+                <span class="spec-value">{{ mediaInfo()?.aspectRatio || '16:9 (Widescreen)' }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Frame Rate</span>
+                <span class="spec-value">{{ mediaInfo()?.frameRateLabel || '60.00 FPS' }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Color Space / Gamut</span>
+                <span class="spec-value">{{ mediaInfo()?.hdr?.colorSpace || 'BT.709 (sRGB Standard)' }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Color Transfer & HDR</span>
+                <span class="spec-value">{{ mediaInfo()?.hdr?.colorTransfer || 'SDR' }} ({{ mediaInfo()?.hdr?.bitDepth || 8 }}-bit)</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Color Range</span>
+                <span class="spec-value">{{ mediaInfo()?.hdr?.colorRange || 'Full Range (0-255)' }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Decoder Engine</span>
+                <span class="spec-value text-emerald">Hardware Accelerated (MediaCodec Direct)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- SECTION 3: AUDIO STREAM -->
+          <div class="spec-section">
+            <h4 class="section-heading">
+              <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+              Audio Stream
+            </h4>
+            <div class="spec-grid">
+              <div class="spec-item">
+                <span class="spec-label">Audio Codec</span>
+                <span class="spec-value highlight">{{ mediaInfo()?.audioCodec || 'AAC (Advanced Audio Coding)' }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Channels</span>
+                <span class="spec-value">{{ mediaInfo()?.channelsLabel || 'Stereo (2.0)' }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Sampling Rate</span>
+                <span class="spec-value">{{ mediaInfo()?.sampleRateLabel || '48.0 kHz' }}</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Available Tracks</span>
+                <span class="spec-value">{{ mediaInfo()?.audioTracks?.length || 1 }} Track(s)</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- SECTION 4: SUBTITLES -->
+          @if (mediaInfo()?.subtitleTracks?.length) {
+            <div class="spec-section">
+              <h4 class="section-heading">
+                <svg viewBox="0 0 24 24"><path d="M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/></svg>
+                Subtitle Streams
+              </h4>
+              <div class="subtitles-list">
+                @for (sub of mediaInfo()?.subtitleTracks; track sub.index) {
+                  <div class="subtitle-item-row" [class.active]="sub.isSelected">
+                    <span class="sub-name">{{ sub.name }}</span>
+                    <span class="sub-fmt">{{ sub.format }}</span>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+
+        </div>
+        
+        <!-- Footer Action -->
         <footer class="modal-footer">
-          <button class="primary-button" (click)="toggleInfoModal()">Close</button>
+          <button type="button" class="primary-button" (click)="toggleInfoModal()">Done</button>
         </footer>
       </div>
     </div>

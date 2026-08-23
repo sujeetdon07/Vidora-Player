@@ -16,7 +16,7 @@ import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Subscription } from 'rxjs';
 
-import { Video } from '../../core/models/video';
+import { Video, AudioTrackInfo } from '../../core/models/video';
 import { PlayerService } from '../../core/services/player';
 import { LibraryService } from '../../core/services/library';
 import { VideoStateService } from '../../core/services/video-state';
@@ -123,9 +123,10 @@ export class Player implements AfterViewInit, OnDestroy {
   readonly showAspectSelector = signal(false);
   readonly showInfoModal = signal(false);
   readonly showDecoderSelector = signal(false);
+  readonly mediaInfo = this.playerService.mediaInfo;
 
   // Audio track native selection
-  readonly realAudioTracks = signal<{ name: string; index: number; groupIndex: number; trackIndex: number; isSelected: boolean }[]>([]);
+  readonly realAudioTracks = signal<AudioTrackInfo[]>([]);
   readonly selectedAudioTrackName = signal<string>('Default');
 
   // Decoder selection (HW, SW, HW+)
@@ -270,12 +271,12 @@ export class Player implements AfterViewInit, OnDestroy {
 
     if (savedPos > 5 && this.settings().resumePlayback) {
       // Pause first, display prompt dialog
-      await this.playerService.loadSource(playUrl, false);
+      await this.playerService.loadSource(playUrl, false, video);
       this.showResumePrompt.set(true);
       this.showControls();
     } else {
       // Direct load with speed setting
-      await this.playerService.loadSource(playUrl, this.settings().autoplay);
+      await this.playerService.loadSource(playUrl, this.settings().autoplay, video);
       await this.playerService.setPlaybackRate(this.playbackSpeed());
       this.startControlsTimer();
     }
@@ -393,6 +394,21 @@ export class Player implements AfterViewInit, OnDestroy {
     this.currentVideo = list[this.currentIndex] || null;
     this.videoState.setSelectedVideo(this.currentVideo!);
     await this.loadCurrentVideo();
+  }
+
+  readonly isSeeking = signal(false);
+
+  onSeekInput(event: Event): void {
+    this.showControls();
+    this.isSeeking.set(true);
+    const value = +(event.target as HTMLInputElement).value;
+    this.playerService.currentTime.set(value);
+  }
+
+  async onSeekChange(event: Event): Promise<void> {
+    const value = +(event.target as HTMLInputElement).value;
+    this.isSeeking.set(false);
+    await this.playerService.seek(value);
   }
 
   async seekSlider(event: Event): Promise<void> {
@@ -744,8 +760,23 @@ export class Player implements AfterViewInit, OnDestroy {
     this.showAspectSelector.update(v => !v);
   }
 
-  toggleInfoModal(): void {
-    this.showInfoModal.update(v => !v);
+  async toggleInfoModal(): Promise<void> {
+    const next = !this.showInfoModal();
+    this.showInfoModal.set(next);
+    if (next) {
+      await this.playerService.fetchMediaInfo();
+    }
+  }
+
+  formatFileSize(bytes?: number): string {
+    if (!bytes || bytes <= 0) return 'Unknown';
+    if (bytes >= 1024 * 1024 * 1024) {
+      return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    }
+    if (bytes >= 1024 * 1024) {
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+    return (bytes / 1024).toFixed(0) + ' KB';
   }
 
   toggleShuffle(): void {

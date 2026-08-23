@@ -36,11 +36,15 @@ repositories {
 dependencies {
     implementation fileTree(include: ["*.jar"], dir: "libs")
 
-    // Android Media3
+    // Android Media3 Core, Extractors & Formats
     implementation "androidx.media3:media3-exoplayer:1.8.0"
     implementation "androidx.media3:media3-ui:1.8.0"
+    implementation "androidx.media3:media3-extractor:1.8.0"
+    implementation "androidx.media3:media3-container:1.8.0"
+    implementation "androidx.media3:media3-datasource:1.8.0"
     implementation "androidx.media3:media3-exoplayer-hls:1.8.0"
     implementation "androidx.media3:media3-exoplayer-dash:1.8.0"
+    implementation "androidx.media3:media3-exoplayer-rtsp:1.8.0"
 
     // Capacitor
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
