@@ -278,4 +278,21 @@ export class Home implements OnInit, OnDestroy {
     if (mb < 1000) return `${mb.toFixed(1)} MB`;
     return `${(mb / 1024).toFixed(2)} GB`;
   }
+
+  openManualPage(): void {
+    this.settingsActive.set(false);
+    this.router.navigate(['/manual']);
+  }
+
+  rescanMediaFolders(): void {
+    void this.libraryService.scanDeviceVideos();
+  }
+
+  clearAppCache(): void {
+    this.historyService.clearHistory();
+  }
+
+  shouldShowInListAd(index: number, total: number): boolean {
+    return (index + 1) % 8 === 0 || (index === total - 1 && total >= 4 && total < 8);
+  }
 }

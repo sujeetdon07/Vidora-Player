@@ -70,7 +70,7 @@ export const PROD_ADMOB_CONFIG: AdMobConfig = {
   isProduction: true,
   appId: 'ca-app-pub-9970667389451563~3651329722',
   bannerAdUnitId: 'ca-app-pub-9970667389451563/3600570289',
-  nativeAdUnitId: 'ca-app-pub-3940256099942544/2247696110',
+  nativeAdUnitId: 'ca-app-pub-9970667389451563/6954998531',
   interstitialAdUnitId: 'ca-app-pub-3940256099942544/1033173712',
   minTransitionsBetweenInterstitials: 2,
   minIntervalBetweenInterstitialsMs: 60_000,

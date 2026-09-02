@@ -259,14 +259,14 @@
 
             <div class="setting-item">
               <label>Autoplay Next</label>
-              <div class="toggle-btn" [class.active]="settings().autoplay" (click)="updateSetting('autoplay', !settings().autoplay)">
+              <div class="toggle-btn" [class.active]="settings().autoplay" [style.background]="settings().autoplay ? activeThemeColor().hex : ''" (click)="updateSetting('autoplay', !settings().autoplay)">
                 <div class="slider"></div>
               </div>
             </div>
 
             <div class="setting-item">
               <label>Resume watching</label>
-              <div class="toggle-btn" [class.active]="settings().resumePlayback" (click)="updateSetting('resumePlayback', !settings().resumePlayback)">
+              <div class="toggle-btn" [class.active]="settings().resumePlayback" [style.background]="settings().resumePlayback ? activeThemeColor().hex : ''" (click)="updateSetting('resumePlayback', !settings().resumePlayback)">
                 <div class="slider"></div>
               </div>
             </div>
@@ -294,6 +294,42 @@
                 <span class="theme-active-name">{{ activeThemeColor().name }}</span>
                 <span class="theme-chevron">›</span>
               </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <div class="group-title">Help & Documentation</div>
+
+            <div class="theme-nav-card" (click)="openManualPage()">
+              <div class="theme-card-left">
+                <div class="theme-icon-wrap" style="background: linear-gradient(135deg, #6366f1, #8b5cf6)">
+                  📖
+                </div>
+                <div class="theme-text">
+                  <div class="theme-title-row">
+                    <span class="theme-title">User Manual & Guides</span>
+                    <span class="theme-mode-tag">v2.4 PRO</span>
+                  </div>
+                  <span class="theme-subtitle">Complete player guides, gestures & FAQs</span>
+                </div>
+              </div>
+
+              <div class="theme-card-right">
+                <span class="theme-chevron">›</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <div class="group-title">Storage & Media</div>
+
+            <div class="storage-action-row" style="display: flex; gap: 8px; margin-top: 8px;">
+              <button type="button" class="btn-secondary" style="flex: 1; padding: 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.06); color: inherit; font-size: 13px; font-weight: 500;" (click)="rescanMediaFolders()">
+                🔄 Rescan Media
+              </button>
+              <button type="button" class="btn-secondary" style="flex: 1; padding: 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.06); color: inherit; font-size: 13px; font-weight: 500;" (click)="clearAppCache()">
+                🧹 Clear Cache
+              </button>
             </div>
           </div>
 

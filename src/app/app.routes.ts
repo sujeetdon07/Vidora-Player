@@ -22,6 +22,11 @@ export const routes: Routes = [
       import('./features/theme/theme').then((m) => m.Theme),
   },
   {
+    path: 'manual',
+    loadComponent: () =>
+      import('./features/manual/manual').then((m) => m.Manual),
+  },
+  {
     path: '**',
     redirectTo: '',
   },

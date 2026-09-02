@@ -39,6 +39,8 @@ export class Library implements OnInit, OnDestroy {
   readonly layoutMode = signal<'grid' | 'list'>('list');
   readonly sortBy = signal<'name' | 'date' | 'size' | 'duration'>('name');
   readonly sortOrder = signal<'asc' | 'desc'>('asc');
+  readonly viewMode = signal<'folder' | 'files'>('folder');
+  readonly fields = signal({ showPath: true, showSize: true, showDuration: true });
   
   // Search input
   readonly searchQuery = signal('');
@@ -193,6 +195,31 @@ export class Library implements OnInit, OnDestroy {
 
     return sorted;
   });
+
+  // Sorted and filtered list of all videos on device (for flat files view)
+  readonly sortedAllVideos = computed(() => {
+    const query = this.searchQuery().trim().toLowerCase();
+    let filtered = this.videos();
+    if (query) {
+      filtered = filtered.filter(v => v.title.toLowerCase().includes(query) || (v.folderName && v.folderName.toLowerCase().includes(query)));
+    }
+    const sortField = this.sortBy();
+    const order = this.sortOrder();
+    return [...filtered].sort((a, b) => {
+      let comparison = 0;
+      if (sortField === 'name') {
+        comparison = a.title.localeCompare(b.title);
+      } else if (sortField === 'duration') {
+        comparison = (a.duration || 0) - (b.duration || 0);
+      } else if (sortField === 'size') {
+        comparison = (a.size || 0) - (b.size || 0);
+      } else if (sortField === 'date') {
+        comparison = a.id.localeCompare(b.id);
+      }
+      return order === 'asc' ? comparison : -comparison;
+    });
+  });
+
 
   async ngOnInit(): Promise<void> {
     // 1. Load preferences (default to list mode)
@@ -719,5 +746,9 @@ export class Library implements OnInit, OnDestroy {
 
   trackVideo(index: number, video: Video): string {
     return video.id;
+  }
+
+  shouldShowInListAd(index: number, total: number): boolean {
+    return (index + 1) % 8 === 0 || (index === total - 1 && total >= 4 && total < 8);
   }
 }
