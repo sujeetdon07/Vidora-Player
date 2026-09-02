@@ -24,11 +24,13 @@ import { SettingsService } from '../../core/services/settings';
 import { HistoryService } from '../../core/services/history';
 import { PlaylistService } from '../../core/services/playlist';
 import { SubtitleService, SubtitleCue } from '../../core/services/subtitle';
+import { NativeAdCardComponent } from '../../shared/components/native-ad-card/native-ad-card.component';
+import { TranslatePipe } from '../../core/services/translation';
 
 @Component({
   selector: 'app-player',
   standalone: true,
-  imports: [],
+  imports: [NativeAdCardComponent, TranslatePipe],
   templateUrl: './player.html',
   styleUrl: './player.scss',
 })

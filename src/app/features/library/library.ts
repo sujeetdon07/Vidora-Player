@@ -7,6 +7,8 @@ import { PlaylistService } from '../../core/services/playlist';
 import { HistoryService } from '../../core/services/history';
 import { SettingsService } from '../../core/services/settings';
 import { Video } from '../../core/models/video';
+import { NativeAdCardComponent } from '../../shared/components/native-ad-card/native-ad-card.component';
+import { TranslatePipe } from '../../core/services/translation';
 
 interface VideoFolder {
   name: string;
@@ -17,7 +19,7 @@ interface VideoFolder {
 @Component({
   selector: 'app-library',
   standalone: true,
-  imports: [],
+  imports: [NativeAdCardComponent, TranslatePipe],
   templateUrl: './library.html',
   styleUrl: './library.scss',
 })

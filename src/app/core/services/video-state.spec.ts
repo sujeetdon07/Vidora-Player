@@ -1,13 +1,12 @@
 import { TestBed } from '@angular/core/testing';
+import { VideoStateService } from './video-state';
 
-import { VideoState } from './video-state';
-
-describe('VideoState', () => {
-  let service: VideoState;
+describe('VideoStateService', () => {
+  let service: VideoStateService;
 
   beforeEach(() => {
     TestBed.configureTestingModule({});
-    service = TestBed.inject(VideoState);
+    service = TestBed.inject(VideoStateService);
   });
 
   it('should be created', () => {

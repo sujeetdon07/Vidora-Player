@@ -104,6 +104,11 @@
   <!-- ===================================================== -->
   <main class="content-panel">
     
+    <!-- Top AdMob Native Card (Home Page Only: Header -> Top Native Ad -> Content) -->
+    <div class="admob-top-native-container" aria-label="Advertisement">
+      <app-native-ad-card slotId="home_top" />
+    </div>
+
     <!-- Top Continue Watching Card -->
     @if (continueWatchingSingle(); as item) {
       <div class="continue-watching-section">
@@ -145,7 +150,7 @@
 
     <!-- Vertical Folders List -->
     <div class="folders-list-section">
-      @for (folder of folders(); track folder.name) {
+      @for (folder of folders(); track folder.name; let i = $index) {
         <div class="folder-list-item" (click)="openFolder(folder.name)">
           
           <div class="folder-icon-box">
@@ -165,6 +170,13 @@
           </div>
           
         </div>
+
+        <!-- In-List Dynamic AdMob Native Card (Every 8 items) -->
+        @if (shouldShowInListAd(i, folders().length)) {
+        <div class="in-list-ad-container" aria-label="Advertisement">
+          <app-native-ad-card [slotId]="'home_inlist_' + (i / 8)" />
+        </div>
+        }
       }
     </div>
 

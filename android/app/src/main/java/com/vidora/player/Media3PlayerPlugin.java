@@ -1,4 +1,4 @@
-package com.chaupal.player;
+package com.vidora.player;
 
 import android.app.Activity;
 import android.app.PictureInPictureParams;

@@ -34,6 +34,13 @@
       [style.transform]="'rotate(' + rotationAngle() + 'deg)'"
       [style.transformOrigin]="'center'"
     ></div>
+
+    <!-- CENTERED VIDEO-FRAME ADMOB NATIVE AD (Shown only when paused and not locked) -->
+    @if (!isPlaying() && !isLocked() && !showResumePrompt()) {
+    <div class="player-video-frame-ad-overlay" aria-label="Advertisement" (click)="$event.stopPropagation()">
+      <app-native-ad-card slotId="player_paused" [compact]="true" />
+    </div>
+    }
   </div>
 
   <!-- ========================================================= -->

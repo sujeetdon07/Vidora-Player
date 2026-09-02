@@ -1,0 +1,75 @@
+@if (adData(); as ad) {
+  <div
+    class="native-ad-card"
+    [class.compact]="compact"
+    [attr.data-slot]="slotId"
+    (click)="onCtaClick($event)"
+    role="region"
+    aria-label="Sponsored Content"
+  >
+    <!-- Top Media / Video Container with top-right Ad Badge & top-left AdChoices -->
+    <div class="ad-media-container" [class.video-ad]="ad.hasVideo">
+      <span class="ad-choices-icon" title="AdChoices">ⓘ</span>
+      <span class="ad-badge-top-right">Ad</span>
+
+      @if (ad.mediaImageUrl) {
+        <img [src]="ad.mediaImageUrl" [alt]="ad.headline" class="ad-media-image" />
+      } @else {
+        <div class="ad-media-fallback">
+          <div class="media-video-badge">
+            <svg viewBox="0 0 24 24" class="play-icon">
+              <path d="M8 5v14l11-7z"/>
+            </svg>
+            <span>HD Media Preview</span>
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Bottom Info & CTA Row -->
+    <div class="ad-card-bottom">
+      <div class="ad-icon-wrapper">
+        @if (ad.iconUrl) {
+          <img [src]="ad.iconUrl" [alt]="ad.advertiser || 'Ad'" class="ad-app-icon" />
+        } @else {
+          <div class="ad-app-icon-fallback">
+            <span>📢</span>
+          </div>
+        }
+      </div>
+
+      <div class="ad-text-info">
+        <h4 class="ad-headline">{{ ad.headline }}</h4>
+        @if (ad.body) {
+          <p class="ad-body">{{ ad.body }}</p>
+        }
+      </div>
+
+      <button
+        type="button"
+        class="ad-cta-button"
+        (click)="onCtaClick($event)"
+        aria-label="Call to Action"
+      >
+        {{ ad.callToAction || 'INSTALL' }}
+      </button>
+    </div>
+  </div>
+} @else if (isLoading()) {
+  <div class="native-ad-card skeleton-loading" [class.compact]="compact" aria-hidden="true">
+    <div class="skeleton-media"></div>
+    <div class="skeleton-bottom">
+      <div class="skeleton-icon"></div>
+      <div class="skeleton-content">
+        <div class="skeleton-text"></div>
+        <div class="skeleton-text sub"></div>
+      </div>
+      <div class="skeleton-button"></div>
+    </div>
+  </div>
+} @else if (hasError()) {
+  <div class="native-ad-card error-diagnostic" [class.compact]="compact">
+    <span class="error-badge">AD [{{ slotId }}]</span>
+    <span class="error-text">{{ errorMessage() }}</span>
+  </div>
+}

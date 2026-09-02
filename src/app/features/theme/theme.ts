@@ -1,17 +1,21 @@
 import { Component, computed, inject, signal, ElementRef, ViewChild, AfterViewInit, OnInit, OnDestroy } from '@angular/core';
-import { Router } from '@angular/router';
+import { Location } from '@angular/common';
+import { Router, ActivatedRoute } from '@angular/router';
 import { App } from '@capacitor/app';
 import { ThemeService, ThemeMode, ClassicColor, CLASSIC_THEMES } from '../../core/services/theme';
+import { TranslatePipe } from '../../core/services/translation';
 
 @Component({
   selector: 'app-theme',
   standalone: true,
-  imports: [],
+  imports: [TranslatePipe],
   templateUrl: './theme.html',
   styleUrl: './theme.scss'
 })
 export class Theme implements AfterViewInit, OnInit, OnDestroy {
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly location = inject(Location);
   readonly themeService = inject(ThemeService);
 
   readonly activeMode = this.themeService.mode;
@@ -167,9 +171,11 @@ export class Theme implements AfterViewInit, OnInit, OnDestroy {
       this.closePreviewModal();
       return;
     }
-    // Return to previous route or home
-    if (window.history.length > 1) {
-      this.router.navigate(['/']);
+    const from = this.route.snapshot.queryParams['from'];
+    if (from === 'settings') {
+      this.router.navigate(['/'], { queryParams: { settings: 'open' } });
+    } else if (window.history.length > 1) {
+      this.location.back();
     } else {
       this.router.navigate(['/']);
     }

@@ -1,11 +1,11 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "com.chaupal.player"
+    namespace "com.vidora.player"
     compileSdk rootProject.ext.compileSdkVersion
 
     defaultConfig {
-        applicationId "com.chaupal.player"
+        applicationId "com.vidora.player"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
 
@@ -35,6 +35,9 @@ repositories {
 
 dependencies {
     implementation fileTree(include: ["*.jar"], dir: "libs")
+
+    // Google Play Services Ads (Native Ads & Mediation)
+    implementation "com.google.android.gms:play-services-ads:24.0.0"
 
     // Android Media3 Core, Extractors & Formats
     implementation "androidx.media3:media3-exoplayer:1.8.0"

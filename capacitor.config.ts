@@ -1,16 +1,16 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.chaupal.player',
+  appId: 'com.vidora.player',
   appName: 'Vidora Player',
   webDir: 'dist/chaupal-player/browser',
   backgroundColor: '#000000',
 
   plugins: {
     SplashScreen: {
-      launchShowDuration: 0,
+      launchShowDuration: 2000,
       launchAutoHide: true,
-      launchFadeOutDuration: 0,
+      launchFadeOutDuration: 200,
       backgroundColor: '#000000',
       showSpinner: false,
     },

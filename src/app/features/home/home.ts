@@ -8,11 +8,13 @@ import { PlaylistService, Playlist } from '../../core/services/playlist';
 import { SettingsService, PlayerSettings } from '../../core/services/settings';
 import { ThemeService } from '../../core/services/theme';
 import { Video } from '../../core/models/video';
+import { NativeAdCardComponent } from '../../shared/components/native-ad-card/native-ad-card.component';
+import { TranslatePipe } from '../../core/services/translation';
 
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [],
+  imports: [NativeAdCardComponent, TranslatePipe],
   templateUrl: './home.html',
   styleUrl: './home.scss',
 })

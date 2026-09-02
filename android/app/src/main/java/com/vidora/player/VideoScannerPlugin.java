@@ -1,4 +1,4 @@
-package com.chaupal.player;
+package com.vidora.player;
 
 import android.Manifest;
 import android.content.ContentResolver;

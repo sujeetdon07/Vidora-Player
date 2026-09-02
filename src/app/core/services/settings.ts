@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export interface PlayerSettings {
   defaultSpeed: number;
