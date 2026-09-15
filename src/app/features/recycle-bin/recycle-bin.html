@@ -1,0 +1,303 @@
+<div class="recycle-bin-page" [class.theme-light]="isLight()" [class.theme-dark]="!isLight()">
+  
+  <!-- Backdrop Blur Layer -->
+  <div class="recycle-overlay-backdrop" (click)="goBack()"></div>
+
+  <!-- Main Floating Card Window -->
+  <div class="recycle-modal-card" [class.is-empty]="trashedCount() === 0">
+    
+    <!-- Top Header -->
+    <header class="recycle-header">
+      <div class="header-left">
+        <div class="trash-wireframe-icon" aria-hidden="true">
+          <vidora-icon name="delete_outline"></vidora-icon>
+        </div>
+        <div class="header-text-group">
+          <h2 class="header-title">{{ t('recycleBin.title', 'Recycle Bin') }}</h2>
+          <p class="header-subtitle">{{ t('recycleBin.subtitle', 'Items are automatically purged from device after 30 days') }}</p>
+        </div>
+      </div>
+
+      <button type="button" class="close-circle-btn m3-icon-btn" (click)="goBack()" aria-label="Close">
+        <vidora-icon name="close"></vidora-icon>
+      </button>
+    </header>
+
+    <!-- Tab Switcher: Videos | Folders -->
+    @if (trashedCount() > 0) {
+      <div class="recycle-tabs-nav">
+        <button
+          type="button"
+          class="recycle-tab-btn"
+          [class.active]="activeTab() === 'videos'"
+          (click)="activeTab.set('videos')"
+        >
+          <vidora-icon name="video_library" class="tab-icon"></vidora-icon>
+          <span>{{ t('common.videos', 'Videos') }} ({{ trashedCount() }})</span>
+        </button>
+        <button
+          type="button"
+          class="recycle-tab-btn"
+          [class.active]="activeTab() === 'folders'"
+          (click)="activeTab.set('folders')"
+        >
+          <vidora-icon name="folder" class="tab-icon"></vidora-icon>
+          <span>{{ t('common.folders', 'Folders') }} ({{ trashedFolderCount() }})</span>
+        </button>
+      </div>
+    }
+
+    <!-- Body: Empty State -->
+    @if (trashedCount() === 0) {
+      <div class="recycle-empty-body">
+        <div class="sparkles-icon-wrap" aria-hidden="true">
+          <vidora-icon name="delete_sweep" class="size-48"></vidora-icon>
+        </div>
+        <h3 class="empty-title">{{ t('recycleBin.empty', 'Recycle Bin is Empty') }}</h3>
+        <p class="empty-desc">{{ t('recycleBin.emptyDesc', 'No temporarily deleted videos.') }}</p>
+
+        <div class="empty-actions">
+          <button type="button" class="m3-btn-filled full-width done-action-btn" (click)="goBack()">
+            {{ t('common.done', 'Done') }}
+          </button>
+        </div>
+      </div>
+    } @else {
+      <!-- Body: Populated List -->
+      <div class="recycle-items-container">
+        
+        <!-- TAB 1: VIDEOS LIST -->
+        @if (activeTab() === 'videos') {
+          <div class="trashed-items-list">
+            @for (item of trashedVideos(); track item.id) {
+              <div class="trashed-item-row">
+                <!-- Thumbnail Frame with Days Left Badge -->
+                <div class="thumbnail-wrapper">
+                  @if (item.video.thumbnail) {
+                    <img [src]="item.video.thumbnail" alt="" class="video-thumb-img" loading="lazy" />
+                  } @else {
+                    <div class="thumb-placeholder-box">
+                      <vidora-icon name="movie"></vidora-icon>
+                    </div>
+                  }
+                  <!-- Days left badge -->
+                  <span class="days-left-badge" [class.urgent]="getDaysRemaining(item) <= 3">
+                    {{ getDaysRemaining(item) }}{{ t('recycleBin.daysLeft', 'd left') }}
+                  </span>
+                </div>
+
+                <!-- Content and Meta -->
+                <div class="item-content-col">
+                  <h4 class="item-title" [title]="item.video.title">{{ item.video.title }}</h4>
+                  
+                  <div class="item-meta-pills">
+                    <span class="meta-pill size-pill">{{ formatSize(item.video.size) }}</span>
+                    <span class="meta-pill duration-pill">{{ formatDuration(item.video.duration) }}</span>
+                    <span class="meta-pill res-pill">{{ getResolution(item) }}</span>
+                  </div>
+
+                  <!-- Action Buttons: Recover & Delete -->
+                  <div class="item-actions-row">
+                    <button
+                      type="button"
+                      class="action-pill-btn recover-pill-btn"
+                      (click)="restore(item)"
+                      title="Recover Video"
+                    >
+                      <vidora-icon name="restore_from_trash" class="action-svg"></vidora-icon>
+                      <span>{{ t('recycleBin.recover', 'Recover') }}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      class="action-pill-btn delete-pill-btn"
+                      (click)="openPermanentDeleteModal(item)"
+                      title="Delete Video"
+                    >
+                      <vidora-icon name="delete_forever" class="action-svg"></vidora-icon>
+                      <span>{{ t('common.delete', 'Delete') }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        } @else {
+          <!-- TAB 2: FOLDERS LIST -->
+          <div class="trashed-folders-list">
+            @for (folder of trashedFolders(); track folder.name) {
+              <div class="trashed-folder-row">
+                <!-- Folder Icon with Days Left Badge -->
+                <div class="folder-thumb-wrapper">
+                  <div class="folder-svg-box">
+                    <svg class="folder-svg-icon" viewBox="0 0 54 44" fill="none">
+                      <path class="folder-back" d="M4 8C4 5.79086 5.79086 4 8 4H20C21.4142 4 22.728 4.74371 23.4641 5.95262L25.5359 9.04738C26.272 10.2563 27.5858 11 29 11H46C48.2091 11 50 12.7909 50 15V36C50 38.2091 48.2091 40 46 40H8C5.79086 40 4 38.2091 4 36V8Z"/>
+                      <path class="folder-front" d="M4 16C4 13.7909 5.79086 12 8 12H46C48.2091 12 50 13.7909 50 16V36C50 38.2091 48.2091 40 46 40H8C5.79086 40 4 38.2091 4 36V16Z"/>
+                      <path class="folder-rim" d="M8 12.5H46C47.933 12.5 49.5 14.067 49.5 16V17C49 15.2 47.6 13.8 46 13.8H8C6.4 13.8 5 15.2 4.5 17V16C4.5 14.067 6.067 12.5 8 12.5Z" fill="#ffffff" opacity="0.25"/>
+                    </svg>
+                  </div>
+                  <span class="days-left-badge" [class.urgent]="folder.daysRemaining <= 3">
+                    {{ folder.daysRemaining }}{{ t('recycleBin.daysLeft', 'd left') }}
+                  </span>
+                </div>
+
+                <!-- Folder Content and Meta -->
+                <div class="item-content-col">
+                  <h4 class="item-title" [title]="folder.name">{{ folder.name }}</h4>
+                  
+                  <div class="item-meta-pills">
+                    <span class="meta-pill count-pill">{{ folder.count }} video{{ folder.count > 1 ? 's' : '' }}</span>
+                    <span class="meta-pill size-pill">{{ formatSize(folder.totalSize) }}</span>
+                  </div>
+
+                  <!-- Action Buttons: Restore Folder & Delete -->
+                  <div class="item-actions-row">
+                    <button
+                      type="button"
+                      class="action-pill-btn recover-pill-btn"
+                      (click)="restoreFolder(folder)"
+                      title="Restore Entire Folder"
+                    >
+                      <vidora-icon name="restore_from_trash" class="action-svg"></vidora-icon>
+                      <span>{{ t('recycleBin.restoreFolder', 'Restore Folder') }}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      class="action-pill-btn delete-pill-btn"
+                      (click)="openPermanentDeleteFolderModal(folder)"
+                      title="Delete Folder"
+                    >
+                      <vidora-icon name="delete_forever" class="action-svg"></vidora-icon>
+                      <span>{{ t('common.delete', 'Delete') }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        }
+
+      </div>
+
+      <!-- Populated Footer -->
+      <footer class="recycle-modal-footer">
+        <button type="button" class="empty-bin-btn m3-btn-outlined" (click)="openEmptyBinModal()">
+          <vidora-icon name="auto_delete" class="empty-icon-svg"></vidora-icon>
+          <span>{{ t('recycleBin.emptyBin', 'Empty Recycle Bin') }}</span>
+        </button>
+        <button type="button" class="done-action-btn m3-btn-filled" (click)="goBack()">
+          {{ t('common.done', 'Done') }}
+        </button>
+      </footer>
+    }
+
+  </div>
+
+  <!-- ===================================================== -->
+  <!-- PERMANENT DELETE CONFIRMATION MODAL                   -->
+  <!-- ===================================================== -->
+  @if (activePermanentDeleteVideo(); as item) {
+    <div class="confirm-modal-overlay m3-dialog-scrim" (click)="closePermanentDeleteModal()">
+      <div class="confirm-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+        
+        <!-- Warning Icon -->
+        <div class="warning-icon-wrap" aria-hidden="true">
+          <vidora-icon name="warning" class="warning-svg"></vidora-icon>
+        </div>
+
+        <!-- Heading -->
+        <h3 class="confirm-title dialog-headline">{{ t('recycleBin.permDeleteTitle', 'Permanently Delete?') }}</h3>
+
+        <!-- Body Message -->
+        <p class="confirm-message dialog-body-text">
+          "<strong>{{ item.video.title }}</strong>" will be erased from your device storage immediately. This action cannot be undone.
+        </p>
+
+        <!-- Equal Width Action Buttons -->
+        <div class="confirm-actions-row dialog-actions">
+          <button type="button" class="m3-btn-outlined cancel-modal-btn" (click)="closePermanentDeleteModal()">
+            {{ t('common.cancel', 'Cancel') }}
+          </button>
+          <button type="button" class="m3-btn-filled delete-modal-btn" (click)="confirmPermanentDelete()">
+            {{ t('common.delete', 'Delete') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- PERMANENT FOLDER DELETE CONFIRMATION MODAL            -->
+  <!-- ===================================================== -->
+  @if (activePermanentDeleteFolder(); as folder) {
+    <div class="confirm-modal-overlay m3-dialog-scrim" (click)="closePermanentDeleteFolderModal()">
+      <div class="confirm-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+        
+        <!-- Warning Icon -->
+        <div class="warning-icon-wrap" aria-hidden="true">
+          <vidora-icon name="warning" class="warning-svg"></vidora-icon>
+        </div>
+
+        <!-- Heading -->
+        <h3 class="confirm-title dialog-headline">{{ t('recycleBin.permDeleteTitle', 'Permanently Delete Folder?') }}</h3>
+
+        <!-- Body Message -->
+        <p class="confirm-message dialog-body-text">
+          All <strong>{{ folder.count }}</strong> videos inside folder "<strong>{{ folder.name }}</strong>" will be erased from your device storage immediately. This action cannot be undone.
+        </p>
+
+        <!-- Equal Width Action Buttons -->
+        <div class="confirm-actions-row dialog-actions">
+          <button type="button" class="m3-btn-outlined cancel-modal-btn" (click)="closePermanentDeleteFolderModal()">
+            {{ t('common.cancel', 'Cancel') }}
+          </button>
+          <button type="button" class="m3-btn-filled delete-modal-btn" (click)="confirmPermanentDeleteFolder()">
+            {{ t('common.delete', 'Delete Folder') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- EMPTY ALL CONFIRMATION MODAL                          -->
+  <!-- ===================================================== -->
+  @if (showEmptyBinModal()) {
+    <div class="confirm-modal-overlay m3-dialog-scrim" (click)="closeEmptyBinModal()">
+      <div class="confirm-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+        
+        <!-- Warning Icon -->
+        <div class="warning-icon-wrap" aria-hidden="true">
+          <vidora-icon name="warning" class="warning-svg"></vidora-icon>
+        </div>
+
+        <!-- Heading -->
+        <h3 class="confirm-title dialog-headline">Permanently Delete?</h3>
+
+        <!-- Body Message -->
+        <p class="confirm-message dialog-body-text">
+          All <strong>{{ trashedCount() }}</strong> items will be erased from your device storage immediately. This action cannot be undone.
+        </p>
+
+        <!-- Equal Width Action Buttons -->
+        <div class="confirm-actions-row dialog-actions">
+          <button type="button" class="m3-btn-outlined cancel-modal-btn" (click)="closeEmptyBinModal()">
+            {{ t('common.cancel', 'Cancel') }}
+          </button>
+          <button type="button" class="m3-btn-filled delete-modal-btn" (click)="confirmEmptyBin()">
+            {{ t('common.delete', 'Delete') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Toast Notification -->
+  @if (toastMessage()) {
+    <div class="toast-popup">
+      {{ toastMessage() }}
+    </div>
+  }
+
+</div>

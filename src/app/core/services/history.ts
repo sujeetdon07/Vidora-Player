@@ -1,5 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { Video } from '../models/video';
+import { stripVideoExtension } from './library';
 
 export interface HistoryItem {
   videoId: string;
@@ -16,7 +17,8 @@ export interface HistoryItem {
   finished: boolean;
 }
 
-const HISTORY_STORAGE_KEY = 'chaupal-player-history';
+const HISTORY_STORAGE_KEY = 'vidora-player-history';
+const LEGACY_HISTORY_STORAGE_KEY = 'chaupal-player-history';
 
 @Injectable({
   providedIn: 'root',
@@ -27,7 +29,15 @@ export class HistoryService {
   readonly history = this.historySignal.asReadonly();
 
   saveProgress(video: Video, position: number, duration: number): void {
-    if (!video || !video.id || duration <= 0) {
+    if (
+      !video ||
+      !video.id ||
+      duration <= 0 ||
+      video.id.startsWith('vault_') ||
+      video.id.startsWith('vault-') ||
+      video.folderName === 'Private Vault' ||
+      (video.filePath && video.filePath.includes('.vidora_vault'))
+    ) {
       return;
     }
 
@@ -43,7 +53,7 @@ export class HistoryService {
       
       const newItem: HistoryItem = {
         videoId,
-        title: video.title,
+        title: stripVideoExtension(video.title),
         src: video.src,
         thumbnail: video.thumbnail,
         duration,
@@ -98,12 +108,25 @@ export class HistoryService {
     }
   }
 
+  private getVaultExcludedIds(): Set<string> {
+    try {
+      if (typeof localStorage === 'undefined') return new Set();
+      const stored = localStorage.getItem('vidora-vault-excluded-ids');
+      if (!stored) return new Set();
+      const parsed = JSON.parse(stored);
+      if (!Array.isArray(parsed)) return new Set();
+      return new Set<string>(parsed);
+    } catch {
+      return new Set();
+    }
+  }
+
   private loadHistory(): HistoryItem[] {
     try {
       if (typeof localStorage === 'undefined') {
         return [];
       }
-      const stored = localStorage.getItem(HISTORY_STORAGE_KEY);
+      const stored = localStorage.getItem(HISTORY_STORAGE_KEY) || localStorage.getItem(LEGACY_HISTORY_STORAGE_KEY);
       if (!stored) {
         return [];
       }
@@ -111,7 +134,18 @@ export class HistoryService {
       if (!Array.isArray(parsed)) {
         return [];
       }
-      return parsed;
+      const excludedIds = this.getVaultExcludedIds();
+      return parsed
+        .filter((item: HistoryItem) => {
+          if (!item?.videoId) return false;
+          if (item.videoId.startsWith('vault_') || item.folderName === 'Private Vault') return false;
+          if (excludedIds.has(item.videoId) || (item.src && excludedIds.has(item.src))) return false;
+          return true;
+        })
+        .map((item: HistoryItem) => ({
+          ...item,
+          title: stripVideoExtension(item.title)
+        }));
     } catch (e) {
       console.warn('HistoryService: Failed to load watch history.', e);
       return [];

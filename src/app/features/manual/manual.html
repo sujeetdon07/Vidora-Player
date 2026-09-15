@@ -1,31 +1,41 @@
-<div class="manual-page-container">
-<header class="manual-header">
+<div class="manual-page" [class.theme-light]="isLightMode()" [style.--manual-doc-scale]="documentZoom() / 100">
+
+  <!-- ===================================================== -->
+  <!-- FLOATING HUD NOTIFICATION TOAST                       -->
+  <!-- ===================================================== -->
+  @if (simHudMessage()) {
+    <div class="manual-hud-toast" role="status" aria-live="polite">
+      <span class="hud-dot"></span>
+      <span class="hud-text">{{ simHudMessage() }}</span>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- TOP APP HEADER & CONTROLS                             -->
+  <!-- ===================================================== -->
+  <header class="manual-header">
     <div class="header-top-row">
       <div class="header-left">
         <button class="back-btn" (click)="goBack()" aria-label="Go Back" title="Back">
           <svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
         </button>
         <div class="header-brand">
-          <div class="brand-title-wrap">
-            <h1>User Manual & Guide</h1>
-            <span class="brand-pill">{{ appVersion() }}</span>
-          </div>
-          <p class="brand-subtitle">Master all features, gestures, pinch-to-zoom & themes</p>
+          <h1>{{ 'manual.title' | translate:'User Manual' }}</h1>
+          <p class="brand-subtitle">{{ appVersion() }} • Gestures & Zoom</p>
         </div>
       </div>
 
       <div class="header-right-actions">
-        <!-- Text Zoom / Accessibility Controls -->
-        <div class="text-zoom-toolbar" title="Adjust text size">
+        <!-- Document Text Scaling Controls -->
+        <div class="text-zoom-toolbar" title="Adjust document text scale">
           <button class="zoom-tool-btn" (click)="zoomOutDocument()" aria-label="Decrease text size" title="Smaller text">A-</button>
           <button class="zoom-tool-btn zoom-level-indicator" (click)="resetDocumentZoom()" title="Reset text size">{{ documentZoom() }}%</button>
           <button class="zoom-tool-btn" (click)="zoomInDocument()" aria-label="Increase text size" title="Larger text">A+</button>
         </div>
 
-        <!-- Active Theme Live Pill -->
-        <button class="active-theme-pill" (click)="navigateToTheme()" [style.background]="activeTheme().gradient" title="Open Theme Settings">
-          <span class="theme-dot"></span>
-          <span class="theme-name">{{ activeTheme().name }}</span>
+        <!-- Active Theme Live Button -->
+        <button class="theme-quick-btn" (click)="navigateToTheme()" [style.background]="activeTheme().gradient" title="Theme Studio: {{ activeTheme().name }}">
+          <span class="theme-btn-icon">🎨</span>
         </button>
       </div>
     </div>
@@ -38,7 +48,7 @@
         </svg>
         <input 
           type="text"
-          placeholder="Search features, gestures, pinch zoom, codecs, subtitles..."
+          [placeholder]="'manual.searchPlaceholder' | translate:'Search features, gestures, pinch zoom, codecs, subtitles...'"
           [value]="searchQuery()"
           (input)="setSearch($any($event.target).value)"
           class="search-input-field"
@@ -51,19 +61,24 @@
       <!-- Quick Search Keywords -->
       <div class="quick-keywords-row">
         <span class="quick-label">Popular:</span>
-        <button class="kw-chip" (click)="setSearch('pinch')">🔍 Pinch-to-Zoom</button>
-        <button class="kw-chip" (click)="setSearch('gesture')">🖐️ Gestures</button>
-        <button class="kw-chip" (click)="setSearch('theme')">🎨 Theme Sync</button>
-        <button class="kw-chip" (click)="setSearch('subtitle')">💬 Subtitles</button>
-        <button class="kw-chip" (click)="setSearch('playlist')">📑 Playlists</button>
-        <button class="kw-chip" (click)="setSearch('recycle')">🗑️ Recycle Bin</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'pinch'" (click)="setSearch('pinch')">🔍 Pinch Zoom</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'gesture'" (click)="setSearch('gesture')">🖐️ Gestures</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'theme'" (click)="setSearch('theme')">🎨 Themes</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'subtitle'" (click)="setSearch('subtitle')">💬 Subtitles</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'sorting'" (click)="setSearch('sorting')">📶 Sorting</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'playlists'" (click)="setSearch('playlists')">📁 Playlists</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'vault'" (click)="setSearch('vault')">🔒 Vault</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'recycle'" (click)="setSearch('recycle')">🗑️ Recycle Bin</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'pip'" (click)="setSearch('pip')">⚡ PiP & Audio</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'faq'" (click)="setSearch('faq')">❓ FAQ</button>
       </div>
     </div>
 
-    <!-- Category Tabs Carousel -->
+    <!-- Category Tabs Navigation Carousel -->
     <nav class="category-tabs-nav" aria-label="Manual Sections">
       @for (sec of sections; track sec.id) {
         <button 
+          [id]="'tab-' + sec.id"
           class="cat-tab-btn"
           [class.active]="activeSectionId() === sec.id"
           (click)="selectSection(sec.id)"
@@ -81,640 +96,779 @@
   <!-- ===================================================== -->
   <!-- MAIN SCROLLABLE BODY CONTENT                          -->
   <!-- ===================================================== -->
-  <main class="manual-content-body">
+  <main class="manual-content-body" (scroll)="onContentScroll($event)">
+
+    <!-- Search Status Card (When Search Query Active) -->
+    @if (searchQuery().trim()) {
+      @if (filteredSections().length > 0) {
+        <div class="search-filter-status-card">
+          <div class="status-left">
+            <span class="search-status-icon">🔍</span>
+            <div class="status-texts">
+              <h4>Filtered Results for "{{ searchQuery() }}"</h4>
+              <p>Showing {{ filteredSections().length }} matching chapter(s)</p>
+            </div>
+          </div>
+          <button class="btn-clear-search" (click)="clearSearch()">Clear Filter</button>
+        </div>
+      } @else {
+        <div class="no-search-results-box">
+          <span class="no-results-icon">🔎</span>
+          <h3>No matching guides found</h3>
+          <p>We couldn't find any manual sections matching "<em>{{ searchQuery() }}</em>". Try another keyword like <strong>pinch</strong>, <strong>volume</strong>, <strong>subtitles</strong>, or <strong>playlists</strong>.</p>
+          <button class="btn-reset-search" (click)="clearSearch()">Show All Guides</button>
+        </div>
+      }
+    }
 
     <!-- --------------------------------------------------- -->
     <!-- HERO INTRO BANNER                                   -->
     <!-- --------------------------------------------------- -->
-    <div class="manual-hero-banner" [style.background]="activeTheme().gradient">
-      <div class="hero-text-content">
-        <div class="hero-badge">⚡ Official User Manual</div>
-        <h2>Everything You Need to Know About Vidora Player</h2>
-        <p>A comprehensive masterclass covering video gestures, multi-touch pinch-to-zoom, live theme synchronization, 10 library sort modes, custom subtitle styling, and hardware-accelerated playback.</p>
-        <div class="hero-actions">
-          <button class="hero-btn primary-hero" (click)="selectSection('pinch-to-zoom')">
-            🔍 Test Pinch-to-Zoom Demo
-          </button>
-          <button class="hero-btn secondary-hero" (click)="selectSection('player-gestures')">
-            🖐️ View Gesture Guides
-          </button>
+    @if (!searchQuery().trim()) {
+      <div class="manual-hero-banner" [style.background]="activeTheme().gradient">
+        <div class="hero-watermark-icon" aria-hidden="true">🎬</div>
+        <div class="hero-text-content">
+          <div class="hero-badge">⚡ OFFICIAL VIDORA MANUAL</div>
+          <h2>Master Every Gesture & Feature</h2>
+          <p>A comprehensive masterclass covering 2-finger pinch-to-zoom, one-hand swipe gestures, 36 live synchronized themes, 10 sorting algorithms, and hardware-accelerated playback.</p>
+          <div class="hero-actions">
+            <button class="hero-btn primary-hero" (click)="selectSection('pinch-to-zoom')">
+              🔍 Test Pinch-to-Zoom Demo
+            </button>
+            <button class="hero-btn secondary-hero" (click)="selectSection('player-gestures')">
+              🎬 Explore Gesture Guide
+            </button>
+          </div>
         </div>
       </div>
-      <div class="hero-icon-graphic" aria-hidden="true">
-        🎬
-      </div>
-    </div>
+    }
 
     <!-- --------------------------------------------------- -->
-    <!-- CHAPTER 01: GETTING STARTED & OVERVIEW              -->
+    <!-- CHAPTER 01: GETTING STARTED & ARCHITECTURE          -->
     <!-- --------------------------------------------------- -->
-    <section id="sec-getting-started" class="guide-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">01</div>
-        <div class="header-titles">
-          <h3>🚀 Getting Started & Architecture</h3>
-          <p>Next-generation offline media player powered by AndroidX Media3</p>
-        </div>
-      </div>
-
-      <div class="card-body">
-        <p class="lead-text">
-          <strong>Vidora Player</strong> is an ultra-fast, privacy-first local media player designed for seamless playback of high-definition movies, TV shows, lectures, and personal videos with zero buffering and zero internet dependency.
-        </p>
-
-        <div class="feature-grid-3">
-          <div class="feature-box">
-            <div class="box-icon">⚡</div>
-            <h4>Media3 Engine</h4>
-            <p>Built upon the modern AndroidX Media3 architecture with hardware GPU decoding for stutter-free 4K & 8K HDR playback.</p>
-          </div>
-
-          <div class="feature-box">
-            <div class="box-icon">🛡️</div>
-            <h4>100% Offline & Private</h4>
-            <p>Your media stays completely private on your device. Zero telemetry, zero cloud tracking, and optional Incognito playback.</p>
-          </div>
-
-          <div class="feature-box">
-            <div class="box-icon">📦</div>
-            <h4>Universal Codec Support</h4>
-            <p>Plays MP4, MKV, AVI, WebM, MOV, FLV, TS, 3GP, H.264, HEVC (H.265), VP9, AV1, AAC, MP3, AC3, EAC3, Opus, and FLAC.</p>
+    @if (isSectionVisible('getting-started')) {
+      <section id="sec-getting-started" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">01</div>
+          <div class="header-titles">
+            <h3>🚀 Getting Started &amp; Architecture</h3>
+            <p>High-performance media engine powered by AndroidX Media3 (v1.8.0) &amp; Android 10-16</p>
           </div>
         </div>
 
-        <!-- Decoder Modes Breakdown -->
-        <div class="deep-dive-box">
-          <div class="deep-dive-title">
-            <span class="icon">⚙️</span>
-            <h4>Hardware (HW) vs Software (SW) Decoders</h4>
+        <div class="card-body">
+          <p class="lead-text">
+            <strong>Vidora Player</strong> is an ultra-fast, local-first media player engineered for stutter-free playback of high-definition movies, television series, lectures, and home videos with direct GPU hardware acceleration.
+          </p>
+
+          <div class="feature-grid-3">
+            <div class="feature-box">
+              <div class="box-icon">⚡</div>
+              <h4>Media3 HW Core</h4>
+              <p>Engineered on AndroidX Media3 1.8.0 core with direct GPU decoding pipelines for silky 4K &amp; 8K HDR 60fps playback across Android 10 through Android 16.</p>
+            </div>
+
+            <div class="feature-box">
+              <div class="box-icon">🛡️</div>
+              <h4>Local-First Privacy</h4>
+              <p>Your media files, playlists, and history remain strictly on your local device. Third-party ads are served via Google AdMob without accessing your personal media files.</p>
+            </div>
+
+            <div class="feature-box">
+              <div class="box-icon">📦</div>
+              <h4>Universal Codecs</h4>
+              <p>Seamlessly plays MP4, MKV, WebM, AVI, MOV, FLV, TS, 3GP, HEVC (H.265), AV1, VP9, AAC, AC3, EAC3, DTS, and FLAC.</p>
+            </div>
           </div>
-          <div class="decoder-cards-row">
-            <div class="decoder-card">
-              <span class="badge hw-badge">HW (Hardware)</span>
-              <h5>Recommended for 99% of Videos</h5>
-              <p>Utilizes your device chipset GPU. Offers maximum battery life, zero heat, and silky-smooth 60fps/120fps rendering.</p>
+
+          <!-- Storage Permissions Breakdown -->
+          <div class="deep-dive-box">
+            <div class="deep-dive-title">
+              <span class="icon">📂</span>
+              <h4>Android Storage Permissions &amp; Scoped Media</h4>
             </div>
-            <div class="decoder-card">
-              <span class="badge hwp-badge">HW+ (Enhanced)</span>
-              <h5>Advanced Post-Processing</h5>
-              <p>Hardware acceleration with custom software filters for advanced color correction and audio boosting.</p>
+            <div class="decoder-cards-row">
+              <div class="decoder-card">
+                <span class="badge hw-badge">READ_MEDIA_VIDEO</span>
+                <h5>Android 13+ (API 33+)</h5>
+                <p>Grants access to query, scan, and render local video files and metadata from Android MediaStore without reading personal documents.</p>
+              </div>
+              <div class="decoder-card">
+                <span class="badge hwp-badge">READ_EXTERNAL_STORAGE</span>
+                <h5>Android 10 - 12</h5>
+                <p>Enables reading and playing local media files stored in public and shared device directories on earlier Android versions.</p>
+              </div>
+              <div class="decoder-card">
+                <span class="badge sw-badge">MANAGE_EXTERNAL_STORAGE</span>
+                <h5>All Files Access (Optional)</h5>
+                <p>Powers advanced file management: moving deleted media to 30-day Recycle Bin, isolating files in the Secure Vault, and file renaming.</p>
+              </div>
             </div>
-            <div class="decoder-card">
-              <span class="badge sw-badge">SW (Software)</span>
-              <h5>Maximum Compatibility</h5>
-              <p>Decodes via CPU. Perfect for rare, legacy, or corrupted video files that fail to render on hardware chipsets.</p>
+          </div>
+
+          <!-- Decoder Modes Comparison -->
+          <div class="deep-dive-box">
+            <div class="deep-dive-title">
+              <span class="icon">⚙️</span>
+              <h4>Hardware (HW) vs Software (SW) Decoders</h4>
+            </div>
+            <div class="decoder-cards-row">
+              <div class="decoder-card">
+                <span class="badge hw-badge">HW (Hardware)</span>
+                <h5>Recommended for 99% of Videos</h5>
+                <p>Direct GPU chipset decoding. Offers maximum battery conservation, near-zero device heat, and smooth 60fps/120fps display.</p>
+              </div>
+              <div class="decoder-card">
+                <span class="badge hwp-badge">HW+ (Enhanced)</span>
+                <h5>Post-Processing Filters</h5>
+                <p>Hardware acceleration paired with real-time software color vibrancy and dynamic audio amplification.</p>
+              </div>
+              <div class="decoder-card">
+                <span class="badge sw-badge">SW (Software)</span>
+                <h5>Maximum Compatibility</h5>
+                <p>Decodes entirely via CPU. Ideal for rare, legacy, or slightly corrupted video files that fail on hardware chipsets.</p>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    }
 
     <!-- --------------------------------------------------- -->
     <!-- CHAPTER 02: VIDEO PLAYER & GESTURE CONTROLS         -->
     <!-- --------------------------------------------------- -->
-    <section id="sec-player-gestures" class="guide-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">02</div>
-        <div class="header-titles">
-          <h3>🎬 Video Player & Gesture Controls</h3>
-          <p>Effortlessly control brightness, volume, seeking, speed, and locking with one hand</p>
-        </div>
-      </div>
-
-      <div class="card-body">
-        <div class="gesture-interactive-diagram">
-          <div class="diagram-screen-frame">
-            <div class="screen-half left-half">
-              <div class="gesture-zone-hint">
-                <span class="zone-icon">☀️</span>
-                <span class="zone-title">Left Drag</span>
-                <span class="zone-sub">Brightness (0 - 100%)</span>
-              </div>
-            </div>
-
-            <div class="screen-center-zone">
-              <div class="center-gesture-badge">
-                <span class="center-icon">🔍</span>
-                <span>2-Finger Pinch</span>
-                <small>Zoom 50% - 400%</small>
-              </div>
-              <div class="center-sub-badges">
-                <span class="mini-pill">Double-Tap Center: ⏯️ Play/Pause</span>
-                <span class="mini-pill">Hold Screen: 🚀 2.0x Turbo</span>
-                <span class="mini-pill">Horizontal Swipe: ⏩ Seek Preview</span>
-              </div>
-            </div>
-
-            <div class="screen-half right-half">
-              <div class="gesture-zone-hint">
-                <span class="zone-icon">🔊</span>
-                <span class="zone-title">Right Drag</span>
-                <span class="zone-sub">Volume (0 - 100%)</span>
-              </div>
-            </div>
-          </div>
-          <div class="diagram-caption">
-            💡 <strong>Gesture Tip:</strong> All gestures are touch-calibrated for smooth one-thumb operation. You can also lock the screen to prevent accidental touches.
+    @if (isSectionVisible('player-gestures')) {
+      <section id="sec-player-gestures" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">02</div>
+          <div class="header-titles">
+            <h3>🎬 Player & One-Hand Gesture Controls</h3>
+            <p>Control brightness, volume, seek, speed, and lock effortlessly with intuitive swipes</p>
           </div>
         </div>
 
-        <!-- Gesture Cards List -->
-        <div class="gesture-cards-grid">
-          @for (g of gestureGuides; track g.title) {
-            <div class="gesture-card">
-              <div class="gesture-card-top">
-                <span class="g-icon">{{ g.icon }}</span>
-                <div class="g-titles">
-                  <h4>{{ g.title }}</h4>
-                  <span class="g-action-badge">{{ g.action }}</span>
+        <div class="card-body">
+          <!-- Interactive Gesture Phone Simulator -->
+          <div class="gesture-interactive-diagram">
+            <div class="diagram-screen-frame">
+              <!-- Left Half (Brightness) -->
+              <div class="screen-half left-half" (click)="triggerGestureDemo('brightness')">
+                <div class="gesture-zone-hint">
+                  <span class="zone-icon">☀️</span>
+                  <span class="zone-title">Left Drag</span>
+                  <span class="zone-sub">Brightness (5% - 100%)</span>
+                  <span class="zone-cta">Tap to simulate</span>
                 </div>
               </div>
-              <p class="g-desc">{{ g.description }}</p>
-              @if (g.tip) {
-                <div class="g-pro-tip">
-                  <strong>Pro Tip:</strong> {{ g.tip }}
+
+              <!-- Center Zone (Pinch & Actions) -->
+              <div class="screen-center-zone" (click)="triggerGestureDemo('doubletap')">
+                <div class="center-gesture-badge">
+                  <span class="center-icon">🔍</span>
+                  <span>2-Finger Pinch</span>
+                  <small>Zoom 50% - 400%</small>
+                </div>
+                <div class="center-sub-badges">
+                  <span class="mini-pill">Double-Tap: ⏯️ Play/Pause &amp; 10s Skip</span>
+                  <span class="mini-pill">Long Press: 🚀 2.0x Turbo</span>
+                  <span class="mini-pill">Horizontal Swipe: ⏩ Live Seek</span>
+                </div>
+              </div>
+
+              <!-- Right Half (Volume) -->
+              <div class="screen-half right-half" (click)="triggerGestureDemo('volume')">
+                <div class="gesture-zone-hint">
+                  <span class="zone-icon">🔊</span>
+                  <span class="zone-title">Right Drag</span>
+                  <span class="zone-sub">Volume (0% - 100%, Boost 200%)</span>
+                  <span class="zone-cta">Tap to simulate</span>
+                </div>
+              </div>
+
+              <!-- Live Gesture Simulation Overlay -->
+              @if (simGestureFeedback()) {
+                <div class="sim-gesture-hud-overlay">
+                  <span class="sim-hud-icon">{{ simGestureFeedback()?.icon }}</span>
+                  <div class="sim-hud-details">
+                    <span class="sim-hud-title">{{ simGestureFeedback()?.title }}</span>
+                    <strong class="sim-hud-val">{{ simGestureFeedback()?.val }}</strong>
+                  </div>
                 </div>
               }
             </div>
-          }
+
+            <div class="diagram-test-buttons-row">
+              <span class="test-label">Interactive Test:</span>
+              <button class="test-gesture-btn" (click)="triggerGestureDemo('brightness')">☀️ Brightness HUD</button>
+              <button class="test-gesture-btn" (click)="triggerGestureDemo('volume')">🔊 Volume HUD</button>
+              <button class="test-gesture-btn" (click)="triggerGestureDemo('doubletap')">⏯️ Double-Tap Seek</button>
+              <button class="test-gesture-btn" (click)="triggerGestureDemo('turbo')">🚀 2.0x Turbo Speed</button>
+              <button class="test-gesture-btn" (click)="triggerGestureDemo('lock')">🔒 Touch Screen Lock</button>
+            </div>
+          </div>
+
+          <!-- Gesture Cards Grid -->
+          <div class="gesture-cards-grid">
+            @for (g of gestureGuides; track g.title) {
+              <div class="gesture-card">
+                <div class="gesture-card-top">
+                  <span class="g-icon">{{ g.icon }}</span>
+                  <div class="g-titles">
+                    <h4>{{ g.title }}</h4>
+                    <span class="g-action-badge">{{ g.action }}</span>
+                  </div>
+                </div>
+                <p class="g-desc">{{ g.description }}</p>
+                @if (g.tip) {
+                  <div class="g-pro-tip">
+                    <strong>Pro Tip:</strong> {{ g.tip }}
+                  </div>
+                }
+              </div>
+            }
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    }
 
     <!-- --------------------------------------------------- -->
     <!-- CHAPTER 03: PINCH-TO-ZOOM FEATURE & PLAYGROUND      -->
     <!-- --------------------------------------------------- -->
-    <section id="sec-pinch-to-zoom" class="guide-card highlight-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">03</div>
-        <div class="header-titles">
-          <h3>🔍 Pinch-to-Zoom Feature & Interactive Demo</h3>
-          <p>Magnify video details smoothly with 2-finger multi-touch or mouse controls</p>
-        </div>
-        <span class="highlight-badge">FEATURE SPOTLIGHT</span>
-      </div>
-
-      <div class="card-body">
-        <p class="lead-text">
-          Vidora Player features advanced <strong>multi-touch Pinch-to-Zoom</strong>. Whether you're watching a sports clip, reading text embedded in a tutorial video, or inspecting background cinematography, you can pinch smoothly from <strong>50% (0.5x) to 400% (4.0x)</strong> with hardware-accelerated transforms.
-        </p>
-
-        <!-- LIVE INTERACTIVE PINCH-TO-ZOOM PLAYGROUND -->
-        <div class="zoom-playground-container">
-          <div class="playground-header">
-            <div class="playground-title-row">
-              <span class="playground-dot"></span>
-              <h4>Interactive Pinch-to-Zoom Simulator</h4>
-              <span class="playground-badge">Live Interactive Demo</span>
-            </div>
-            <div class="playground-stats">
-              <span class="stat-pill">Scale: <strong>{{ Math.round(simZoom() * 100) }}%</strong> ({{ simZoom() }}x)</span>
-              @if (simZoom() > 1.0) {
-                <span class="stat-pill pan-pill">Pan: X:{{ Math.round(simPanX()) }}px, Y:{{ Math.round(simPanY()) }}px</span>
-              }
-            </div>
+    @if (isSectionVisible('pinch-to-zoom')) {
+      <section id="sec-pinch-to-zoom" class="guide-card highlight-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">03</div>
+          <div class="header-titles">
+            <h3>🔍 Pinch-to-Zoom Feature & Live Simulator</h3>
+            <p>Magnify fine video details smoothly with 2-finger multi-touch or mouse controls</p>
           </div>
+          <span class="highlight-badge">FEATURE SPOTLIGHT</span>
+        </div>
 
-          <!-- THE INTERACTIVE CANVAS -->
-          <div 
-            #zoomPlayground
-            class="zoom-interactive-canvas"
-            [class.is-dragging]="simIsDragging()"
-            (touchstart)="onSimTouchStart($event)"
-            (touchmove)="onSimTouchMove($event)"
-            (touchend)="onSimTouchEnd()"
-            (wheel)="onSimWheel($event)"
-            (mousedown)="onSimMouseDown($event)"
-            (mousemove)="onSimMouseMove($event)"
-            (mouseup)="onSimMouseUp()"
-            (mouseleave)="onSimMouseUp()"
-          >
-            <!-- Zoom HUD overlay -->
-            <div class="canvas-zoom-hud">
-              <span class="hud-scale-icon">🔍</span>
-              <span class="hud-scale-val">{{ Math.round(simZoom() * 100) }}%</span>
-              @if (simZoom() !== 1.0) {
-                <button class="canvas-reset-btn" (click)="resetSimZoom()" (touchstart)="$event.stopPropagation(); resetSimZoom()">Reset (Fit)</button>
-              }
-            </div>
+        <div class="card-body">
+          <p class="lead-text">
+            Vidora Player features advanced <strong>hardware-accelerated Pinch-to-Zoom</strong>. Inspect sports action, read fine whiteboard text in lectures, or examine background cinematography by pinching smoothly from <strong>50% (0.5x) to 400% (4.0x)</strong> with zero lag.
+          </p>
 
-            <!-- Scalable Layer -->
-            <div 
-              class="scalable-target-layer"
-              [style.transform]="'translate3d(' + simPanX() + 'px, ' + simPanY() + 'px, 0) scale(' + simZoom() + ')'"
-            >
-              <div class="mock-video-frame" [style.background]="activeTheme().gradient">
-                <div class="mock-grid-overlay"></div>
-                
-                <div class="mock-scene-content">
-                  <div class="mock-play-center">
-                    <span class="mock-icon">🎬</span>
-                    <h3>Vidora Cinema 4K</h3>
-                    <p>Pinch with 2 fingers or use buttons below to magnify fine details</p>
-                  </div>
-
-                  <div class="mock-detail-chips">
-                    <div class="mock-chip chip-1">🎯 4K Ultra-HD 60FPS</div>
-                    <div class="mock-chip chip-2">🎨 10-Bit Color (HEVC)</div>
-                    <div class="mock-chip chip-3">🔊 Dolby Atmos 7.1</div>
-                    <div class="mock-chip chip-4">💬 Multi-Subtitles Sync</div>
-                  </div>
-
-                  <div class="mock-watermark">
-                    VIDORA PLAYER ENGINE • HARDWARE ACCELERATED
-                  </div>
-                </div>
+          <!-- LIVE INTERACTIVE PINCH-TO-ZOOM PLAYGROUND -->
+          <div class="zoom-playground-container">
+            <div class="playground-header">
+              <div class="playground-title-row">
+                <span class="playground-dot"></span>
+                <h4>Interactive Pinch-to-Zoom Simulator</h4>
+                <span class="playground-badge">Live Interactive Demo</span>
+              </div>
+              <div class="playground-stats">
+                <span class="stat-pill">Scale: <strong>{{ Math.round(simZoom() * 100) }}%</strong> ({{ simZoom() }}x)</span>
+                @if (simZoom() > 1.0) {
+                  <span class="stat-pill pan-pill">Pan: X:{{ Math.round(simPanX()) }}px, Y:{{ Math.round(simPanY()) }}px</span>
+                }
               </div>
             </div>
 
-            <!-- Gesture Instructions Overlay -->
-            <div class="canvas-gesture-hint">
-              <span>🖐️ <strong>Touch:</strong> Pinch 2 fingers to zoom • Drag 1 finger to pan</span>
-              <span>🖱️ <strong>Mouse:</strong> Scroll wheel to zoom • Click & drag to pan</span>
+            <!-- THE INTERACTIVE CANVAS -->
+            <div 
+              #zoomPlayground
+              class="zoom-interactive-canvas"
+              [class.is-dragging]="simIsDragging()"
+              (touchstart)="onSimTouchStart($event)"
+              (touchmove)="onSimTouchMove($event)"
+              (touchend)="onSimTouchEnd()"
+              (wheel)="onSimWheel($event)"
+              (mousedown)="onSimMouseDown($event)"
+              (mousemove)="onSimMouseMove($event)"
+              (mouseup)="onSimMouseUp()"
+              (mouseleave)="onSimMouseUp()"
+            >
+              <!-- Zoom HUD overlay -->
+              <div class="canvas-zoom-hud">
+                <span class="hud-scale-icon">🔍</span>
+                <span class="hud-scale-val">{{ Math.round(simZoom() * 100) }}%</span>
+                @if (simZoom() !== 1.0) {
+                  <button class="canvas-reset-btn" (click)="resetSimZoom()" (touchstart)="$event.stopPropagation(); resetSimZoom()">Reset (Fit)</button>
+                }
+              </div>
+
+              <!-- Scalable Layer -->
+              <div 
+                class="scalable-target-layer"
+                [style.transform]="'translate3d(' + simPanX() + 'px, ' + simPanY() + 'px, 0) scale(' + simZoom() + ')'"
+              >
+                <div class="mock-video-frame" [style.background]="activeTheme().gradient">
+                  <div class="mock-grid-overlay"></div>
+                  
+                  <div class="mock-scene-content">
+                    <div class="mock-play-center">
+                      <span class="mock-icon">🎬</span>
+                      <h3>Vidora Cinema 4K</h3>
+                      <p>Pinch with 2 fingers or use preset buttons below to zoom</p>
+                    </div>
+
+                    <div class="mock-detail-chips">
+                      <div class="mock-chip chip-1">🎯 4K Ultra-HD 60FPS</div>
+                      <div class="mock-chip chip-2">🎨 10-Bit Color (HEVC)</div>
+                      <div class="mock-chip chip-3">🔊 Dolby Atmos 7.1</div>
+                      <div class="mock-chip chip-4">💬 Multi-Subtitles Sync</div>
+                    </div>
+
+                    <div class="mock-watermark">
+                      VIDORA HARDWARE-ACCELERATED TRANSFORMATION MATRIX
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Gesture Instructions Overlay -->
+              <div class="canvas-gesture-hint">
+                <span>🖐️ <strong>Touch:</strong> Pinch 2 fingers to zoom • Drag 1 finger to pan</span>
+                <span>🖱️ <strong>Mouse:</strong> Scroll wheel to zoom • Drag to pan</span>
+              </div>
+            </div>
+
+            <!-- Quick Scale Presets & Toolbar -->
+            <div class="playground-controls-bar">
+              <div class="controls-left">
+                <button class="step-btn" (click)="stepSimZoom(-0.25)" title="Zoom Out ( -25% )">➖ Zoom Out</button>
+                <button class="step-btn" (click)="stepSimZoom(+0.25)" title="Zoom In ( +25% )">➕ Zoom In</button>
+              </div>
+
+              <div class="preset-chips-row">
+                <button class="preset-chip" [class.active]="simZoom() === 0.75" (click)="setSimZoomLevel(0.75)">75%</button>
+                <button class="preset-chip" [class.active]="simZoom() === 1.0" (click)="setSimZoomLevel(1.0)">100% (Fit)</button>
+                <button class="preset-chip" [class.active]="simZoom() === 1.5" (click)="setSimZoomLevel(1.5)">150%</button>
+                <button class="preset-chip" [class.active]="simZoom() === 2.0" (click)="setSimZoomLevel(2.0)">200%</button>
+                <button class="preset-chip" [class.active]="simZoom() === 3.0" (click)="setSimZoomLevel(3.0)">300%</button>
+                <button class="preset-chip" [class.active]="simZoom() === 4.0" (click)="setSimZoomLevel(4.0)">400% (Max)</button>
+              </div>
+
+              <button class="reset-all-btn" (click)="resetSimZoom()">
+                🔄 Reset (100%)
+              </button>
             </div>
           </div>
 
-          <!-- Quick Scale Presets & Toolbar -->
-          <div class="playground-controls-bar">
-            <div class="controls-left">
-              <button class="step-btn" (click)="stepSimZoom(-0.25)" title="Zoom Out ( -25% )">➖ Zoom Out</button>
-              <button class="step-btn" (click)="stepSimZoom(+0.25)" title="Zoom In ( +25% )">➕ Zoom In</button>
+          <!-- Step-by-Step Instructions -->
+          <div class="steps-container">
+            <div class="step-row">
+              <div class="step-circle">1</div>
+              <div class="step-info">
+                <h4>Place Two Fingers on Screen</h4>
+                <p>While playing any video, position your thumb and index finger anywhere on the video area.</p>
+              </div>
             </div>
 
-            <div class="preset-chips-row">
-              <button class="preset-chip" [class.active]="simZoom() === 0.75" (click)="setSimZoomLevel(0.75)">75%</button>
-              <button class="preset-chip" [class.active]="simZoom() === 1.0" (click)="setSimZoomLevel(1.0)">100% (Fit)</button>
-              <button class="preset-chip" [class.active]="simZoom() === 1.5" (click)="setSimZoomLevel(1.5)">150%</button>
-              <button class="preset-chip" [class.active]="simZoom() === 2.0" (click)="setSimZoomLevel(2.0)">200%</button>
-              <button class="preset-chip" [class.active]="simZoom() === 3.0" (click)="setSimZoomLevel(3.0)">300%</button>
-              <button class="preset-chip" [class.active]="simZoom() === 4.0" (click)="setSimZoomLevel(4.0)">400% (Max)</button>
+            <div class="step-row">
+              <div class="step-circle">2</div>
+              <div class="step-info">
+                <h4>Spread Fingers Apart to Magnify</h4>
+                <p>Separate fingers to scale up to 400%. A glowing Zoom HUD displays your exact magnification percentage.</p>
+              </div>
             </div>
 
-            <button class="reset-all-btn" (click)="resetSimZoom()">
-              🔄 Reset to 100%
-            </button>
+            <div class="step-row">
+              <div class="step-circle">3</div>
+              <div class="step-info">
+                <h4>Pan to Inspect Fine Details</h4>
+                <p>When zoomed in, glide one or two fingers across the screen to explore specific areas of the frame.</p>
+              </div>
+            </div>
+
+            <div class="step-row">
+              <div class="step-circle">4</div>
+              <div class="step-info">
+                <h4>1-Tap Snap Back to Normal</h4>
+                <p>Double-tap with two fingers or tap the on-screen "Reset (Fit)" chip to immediately return to standard aspect ratio.</p>
+              </div>
+            </div>
           </div>
         </div>
-
-        <!-- Pinch-to-Zoom Step-by-Step Instructions -->
-        <div class="steps-container">
-          <div class="step-row">
-            <div class="step-circle">1</div>
-            <div class="step-info">
-              <h4>Place Two Fingers on Screen</h4>
-              <p>While playing any video, position your thumb and index finger on the video area.</p>
-            </div>
-          </div>
-
-          <div class="step-row">
-            <div class="step-circle">2</div>
-            <div class="step-info">
-              <h4>Spread Fingers Apart to Zoom In</h4>
-              <p>Separate your fingers to enlarge the video up to 4x. A real-time Zoom HUD displays your exact magnification percentage.</p>
-            </div>
-          </div>
-
-          <div class="step-row">
-            <div class="step-circle">3</div>
-            <div class="step-info">
-              <h4>Pan Across the Video Frame</h4>
-              <p>When zoomed in, slide one or two fingers across the screen to explore specific areas of interest.</p>
-            </div>
-          </div>
-
-          <div class="step-row">
-            <div class="step-circle">4</div>
-            <div class="step-info">
-              <h4>Snap Back with 1-Tap Reset</h4>
-              <p>Double-tap with two fingers or tap the on-screen "Reset (Fit)" chip to immediately return to default aspect ratio.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+      </section>
+    }
 
     <!-- --------------------------------------------------- -->
     <!-- CHAPTER 04: THEMES & AESTHETIC SYNCHRONIZATION      -->
     <!-- --------------------------------------------------- -->
-    <section id="sec-theme-sync" class="guide-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">04</div>
-        <div class="header-titles">
-          <h3>🎨 App Themes & Real-Time Synchronization</h3>
-          <p>Personalize your player with 36 designer color themes and dynamic CSS token sync</p>
-        </div>
-      </div>
-
-      <div class="card-body">
-        <p class="lead-text">
-          Vidora Player is equipped with an extraordinary design system featuring <strong>36 Classic Designer Themes</strong> across 5 curated categories (Popular, Vibrant, Luxury, Pastel, and Dark) combined with 3 base ambiance modes (<strong>Adaptive System</strong>, <strong>Pure Light</strong>, and <strong>Deep AMOLED Dark</strong>).
-        </p>
-
-        <!-- LIVE THEME SWITCHER WIDGET -->
-        <div class="theme-live-sync-widget">
-          <div class="widget-header">
-            <div class="widget-title">
-              <span class="theme-swatch-circle" [style.background]="activeTheme().gradient"></span>
-              <h4>Live Theme Palette Switcher</h4>
-            </div>
-            <div class="widget-actions">
-              <button class="ambiance-toggle-btn" (click)="toggleThemeMode()">
-                Mode: <strong>{{ themeMode().toUpperCase() }}</strong>
-              </button>
-              <button class="full-theme-page-btn" (click)="navigateToTheme()">
-                Open Full Theme Studio ›
-              </button>
-            </div>
-          </div>
-
-          <div class="swatches-category-label">Tap any theme below to watch this manual & the whole app re-theme instantly:</div>
-
-          <div class="theme-swatches-grid">
-            @for (c of classicThemes.slice(0, 18); track c.id) {
-              <button 
-                class="theme-color-chip"
-                [class.selected]="activeTheme().id === c.id"
-                (click)="selectThemeColor(c.id)"
-                [style.background]="c.gradient"
-                [title]="c.name + ' - ' + c.description"
-              >
-                @if (activeTheme().id === c.id) {
-                  <span class="check-mark">✓</span>
-                }
-              </button>
-            }
-          </div>
-
-          <div class="theme-sync-explanation">
-            <div class="sync-item">
-              <span class="sync-icon">🎯</span>
-              <span><strong>CSS Tokens:</strong> Updates <code>--primary-accent</code>, <code>--primary-accent-gradient</code>, and contrast text across all views.</span>
-            </div>
-            <div class="sync-item">
-              <span class="sync-icon">📱</span>
-              <span><strong>Android Status Bar:</strong> Dynamically adjusts the OS status bar color to match the header gradient.</span>
-            </div>
+    @if (isSectionVisible('theme-sync')) {
+      <section id="sec-theme-sync" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">04</div>
+          <div class="header-titles">
+            <h3>🎨 App Themes & Real-Time Synchronization</h3>
+            <p>Personalize your player with 36 designer color themes and dynamic CSS token sync</p>
           </div>
         </div>
-      </div>
-    </section>
+
+        <div class="card-body">
+          <p class="lead-text">
+            Vidora Player features a state-of-the-art design engine with <strong>36 Classic Designer Themes</strong> across 5 curated palettes (Popular, Vibrant, Luxury, Pastel, and Dark) combined with 3 base ambiance modes (<strong>Adaptive System</strong>, <strong>Pure Light</strong>, and <strong>Deep AMOLED Dark</strong>).
+          </p>
+
+          <!-- LIVE THEME SWITCHER WIDGET -->
+          <div class="theme-live-sync-widget">
+            <div class="widget-header">
+              <div class="widget-title">
+                <span class="theme-swatch-circle" [style.background]="activeTheme().gradient"></span>
+                <div>
+                  <h4>Live Theme Palette Switcher</h4>
+                  <p>Active: <strong>{{ activeTheme().name }}</strong></p>
+                </div>
+              </div>
+              <div class="widget-actions">
+                <button class="ambiance-toggle-btn" (click)="toggleThemeMode()">
+                  Mode: <strong>{{ themeMode().toUpperCase() }}</strong>
+                </button>
+                <button class="full-theme-page-btn" (click)="navigateToTheme()">
+                  Open Theme Studio ›
+                </button>
+              </div>
+            </div>
+
+            <div class="swatches-category-label">Tap any swatch below to watch this manual & the whole app re-theme instantly:</div>
+
+            <div class="theme-swatches-grid">
+              @for (c of classicThemes.slice(0, 24); track c.id) {
+                <button 
+                  class="theme-color-chip"
+                  [class.selected]="activeTheme().id === c.id"
+                  (click)="selectThemeColor(c.id)"
+                  [style.background]="c.gradient"
+                  [title]="c.name + ' - ' + c.description"
+                >
+                  @if (activeTheme().id === c.id) {
+                    <span class="check-mark">✓</span>
+                  }
+                </button>
+              }
+            </div>
+
+            <div class="theme-sync-explanation">
+              <div class="sync-item">
+                <span class="sync-icon">🎯</span>
+                <span><strong>CSS Tokens:</strong> Synchronously updates <code>--primary-accent</code>, <code>--primary-accent-gradient</code>, cards, and text contrast across every screen.</span>
+              </div>
+              <div class="sync-item">
+                <span class="sync-icon">📱</span>
+                <span><strong>Android Status Bar:</strong> Dynamically adjusts the OS system status bar to blend seamlessly with the header gradient.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    }
 
     <!-- --------------------------------------------------- -->
     <!-- CHAPTER 05: SUBTITLES & MULTI-AUDIO ENGINE          -->
     <!-- --------------------------------------------------- -->
-    <section id="sec-subtitles-audio" class="guide-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">05</div>
-        <div class="header-titles">
-          <h3>💬 Subtitles & Multi-Audio Engine</h3>
-          <p>Custom caption styling, millisecond delay synchronization, and multi-track audio switcher</p>
-        </div>
-      </div>
-
-      <div class="card-body">
-        <div class="feature-split-2">
-          <!-- Subtitle Capabilities -->
-          <div class="split-col">
-            <h4>Subtitle Customization</h4>
-            <ul class="guide-list">
-              <li><strong>Font Sizes:</strong> Small, Medium, Large, Extra Large.</li>
-              <li><strong>Color Palettes:</strong> High-visibility White, Golden Yellow, Emerald Green, Cyber Cyan.</li>
-              <li><strong>Background Backdrop:</strong> None (transparent), Translucent Shadow, Solid Dark Box.</li>
-              <li><strong>Screen Placement:</strong> Bottom (standard), Center, Top.</li>
-              <li><strong>Timing Delay Offset:</strong> Sync captions in real-time with +/- 100ms precision to eliminate lip-sync delay.</li>
-              <li><strong>External Files:</strong> Load local <code>.srt</code>, <code>.vtt</code>, <code>.ass</code>, and <code>.sub</code> files.</li>
-            </ul>
-          </div>
-
-          <!-- Multi-Audio Capabilities -->
-          <div class="split-col">
-            <h4>Multi-Audio & Sound Engine</h4>
-            <ul class="guide-list">
-              <li><strong>Audio Track Switching:</strong> Seamlessly switch between English, Hindi, Punjabi, Spanish, French, and commentary tracks without pausing.</li>
-              <li><strong>Volume Equalizer & Boost:</strong> Boost quiet dialogue up to 200% above system volume.</li>
-              <li><strong>Background Playback:</strong> Continue listening to video audio when screen is locked or while multitasking.</li>
-              <li><strong>Auto Audio Ducking:</strong> Gracefully lowers volume during incoming calls or navigation alerts.</li>
-            </ul>
+    @if (isSectionVisible('subtitles-audio')) {
+      <section id="sec-subtitles-audio" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">05</div>
+          <div class="header-titles">
+            <h3>💬 Subtitles & Multi-Audio Engine</h3>
+            <p>Custom caption styling, millisecond delay synchronization, and multi-track audio switcher</p>
           </div>
         </div>
-      </div>
-    </section>
+
+        <div class="card-body">
+          <div class="feature-split-2">
+            <!-- Subtitle Capabilities -->
+            <div class="split-col">
+              <h4>Subtitle Studio &amp; Customization</h4>
+              <ul class="guide-list">
+                <li><strong>Font Sizes:</strong> Small, Medium, Large, and Extra Large.</li>
+                <li><strong>Color Palettes:</strong> High-visibility White, Golden Yellow, Emerald Green, and Cyber Cyan.</li>
+                <li><strong>Background Backdrop:</strong> Transparent, Soft Drop Shadow, and Solid Dark Box.</li>
+                <li><strong>Screen Placement:</strong> Bottom (standard), Center, and Top.</li>
+                <li><strong>Timing Delay Offset:</strong> Sync captions in real time with +/- 100ms precision (+/- 5.0s) to eliminate lip-sync delay.</li>
+                <li><strong>Track Selection &amp; Files:</strong> Switch embedded subtitle streams or load local <code>.srt</code>, <code>.vtt</code>, <code>.ass</code>, and <code>.sub</code> files.</li>
+              </ul>
+            </div>
+
+            <!-- Multi-Audio Capabilities -->
+            <div class="split-col">
+              <h4>Audio Studio &amp; Sound Booster</h4>
+              <ul class="guide-list">
+                <li><strong>Audio Track Switching:</strong> Switch between multi-language audio streams and director commentary instantly without pausing.</li>
+                <li><strong>10-Band Equalizer:</strong> Curated presets (Flat, Bass Boost, Vocal, Rock, Pop, Classical) and custom sound profile.</li>
+                <li><strong>200% Volume Boost:</strong> Amplifies quiet dialogues up to 200% above default device volume.</li>
+                <li><strong>Bluetooth Audio Sync Delay:</strong> Real-time slider (-500ms to +500ms) to eliminate wireless headphone latency.</li>
+                <li><strong>Background Playback:</strong> Continue listening to video audio when phone screen is locked or while multitasking.</li>
+                <li><strong>Audio Ducking:</strong> Gracefully lowers volume during incoming phone calls or navigation alerts.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    }
 
     <!-- --------------------------------------------------- -->
     <!-- CHAPTER 06: LIBRARY, VIEW MODES & 10 SORT MODES     -->
     <!-- --------------------------------------------------- -->
-    <section id="sec-library-sorting" class="guide-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">06</div>
-        <div class="header-titles">
-          <h3>📁 Media Library, Views & Sorting</h3>
-          <p>Browse by folders or files, switch between list and grid, and sort with 10 intelligent algorithms</p>
-        </div>
-      </div>
-
-      <div class="card-body">
-        <div class="library-views-row">
-          <div class="view-mode-card">
-            <span class="mode-badge">View Modes</span>
-            <h4>3 Flexible Browsing Modes</h4>
-            <ul>
-              <li><strong>All Folders:</strong> Organized tree of all storage folders containing video files.</li>
-              <li><strong>Files (Flat):</strong> Unified chronological stream of all videos on your device.</li>
-              <li><strong>Single Folder:</strong> Dedicated drill-down view of a specific directory.</li>
-            </ul>
-          </div>
-
-          <div class="view-mode-card">
-            <span class="mode-badge">Layouts</span>
-            <h4>List vs Grid Layout</h4>
-            <ul>
-              <li><strong>List View:</strong> Detailed metadata rows showing title, folder, duration, size, and date.</li>
-              <li><strong>Grid View:</strong> Beautiful visual thumbnail cards with video duration pills and new badges.</li>
-            </ul>
+    @if (isSectionVisible('library-sorting')) {
+      <section id="sec-library-sorting" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">06</div>
+          <div class="header-titles">
+            <h3>📁 Media Library, Views & Sorting</h3>
+            <p>Browse by folders or files, switch between list and grid, and sort with 10 intelligent algorithms</p>
           </div>
         </div>
 
-        <!-- 10 Sorting Modes Table -->
-        <div class="sorting-table-wrapper">
-          <h4>10 Powerful Sorting Options (Ascending & Descending)</h4>
-          <div class="sort-chips-grid">
-            <span class="sort-chip">🔤 Title (A-Z / Z-A)</span>
-            <span class="sort-chip">📅 Date Modified / Added</span>
-            <span class="sort-chip">⏱️ Played Time (Recently Watched)</span>
-            <span class="sort-chip">👁️ Status (Unwatched First)</span>
-            <span class="sort-chip">⏳ Length / Duration</span>
-            <span class="sort-chip">💾 File Size (MB / GB)</span>
-            <span class="sort-chip">🖥️ Resolution (4K, 1080p, 720p)</span>
-            <span class="sort-chip">📂 Folder Storage Path</span>
-            <span class="sort-chip">⚡ Frame Rate (60fps / 120fps)</span>
-            <span class="sort-chip">🏷️ File Extension / Format</span>
+        <div class="card-body">
+          <div class="library-views-row">
+            <div class="view-mode-card">
+              <span class="mode-badge">View Modes</span>
+              <h4>3 Flexible Browsing Modes</h4>
+              <ul>
+                <li><strong>All Folders:</strong> Organized tree of all storage folders containing video files.</li>
+                <li><strong>Files (Flat):</strong> Unified chronological stream of all videos on your device.</li>
+                <li><strong>Single Folder:</strong> Dedicated drill-down view of a specific directory.</li>
+              </ul>
+            </div>
+
+            <div class="view-mode-card">
+              <span class="mode-badge">Layouts</span>
+              <h4>List vs Grid Layout</h4>
+              <ul>
+                <li><strong>List View:</strong> Detailed metadata rows showing title, folder, duration, size, and date.</li>
+                <li><strong>Grid View:</strong> Beautiful visual thumbnail cards with video duration pills and new badges.</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- 10 Sorting Modes Showcase -->
+          <div class="sorting-table-wrapper">
+            <h4>10 Powerful Sorting Options (Ascending & Descending)</h4>
+            <div class="sort-chips-grid">
+              <span class="sort-chip">🔤 Title (A-Z / Z-A)</span>
+              <span class="sort-chip">📅 Date Modified / Added</span>
+              <span class="sort-chip">⏱️ Played Time (Recently Watched)</span>
+              <span class="sort-chip">👁️ Status (Unwatched First)</span>
+              <span class="sort-chip">⏳ Length / Duration</span>
+              <span class="sort-chip">💾 File Size (MB / GB)</span>
+              <span class="sort-chip">🖥️ Resolution (4K, 1080p, 720p)</span>
+              <span class="sort-chip">📂 Folder Storage Path</span>
+              <span class="sort-chip">⚡ Frame Rate (60fps / 120fps)</span>
+              <span class="sort-chip">🏷️ File Extension / Format</span>
+            </div>
+          </div>
+
+          <div class="pro-tip-banner">
+            💡 <strong>Natural Numeric Sorting:</strong> Automatically arranges numbers naturally (e.g., Episode 2 comes before Episode 10) instead of alphabetical order.
           </div>
         </div>
-
-        <div class="pro-tip-banner">
-          💡 <strong>Natural Numeric Sorting:</strong> Sorts numbers naturally (e.g. Episode 2 comes before Episode 10) instead of raw alphabetical order.
-        </div>
-      </div>
-    </section>
+      </section>
+    }
 
     <!-- --------------------------------------------------- -->
     <!-- CHAPTER 07: PLAYLISTS, FAVORITES & WATCH HISTORY    -->
     <!-- --------------------------------------------------- -->
-    <section id="sec-playlists-history" class="guide-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">07</div>
-        <div class="header-titles">
-          <h3>📑 Playlists, Favorites & Watch History</h3>
-          <p>Organize custom collections and resume playback instantly with the floating Resume FAB</p>
-        </div>
-      </div>
-
-      <div class="card-body">
-        <div class="feature-grid-3">
-          <div class="feature-box">
-            <div class="box-icon">❤️</div>
-            <h4>Favorites Bookmark</h4>
-            <p>1-tap heart button on any video or folder to instantly pin your most-loved movies to the top shelf.</p>
-          </div>
-
-          <div class="feature-box">
-            <div class="box-icon">📑</div>
-            <h4>Custom Playlists</h4>
-            <p>Create unlimited custom playlists (e.g. "Workout Music", "Series Marathon", "Study Lectures") with drag-to-reorder.</p>
-          </div>
-
-          <div class="feature-box">
-            <div class="box-icon">▶️</div>
-            <h4>Floating Resume FAB</h4>
-            <p>A glowing floating play button on the Home screen lets you resume your last video at the exact millisecond.</p>
+    @if (isSectionVisible('playlists-history')) {
+      <section id="sec-playlists-history" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">07</div>
+          <div class="header-titles">
+            <h3>📑 Playlists, Favorites & Watch History</h3>
+            <p>Organize custom collections and resume playback instantly with the floating Resume FAB</p>
           </div>
         </div>
 
-        <div class="incognito-note">
-          <span class="icon">🕶️</span>
-          <div>
-            <strong>Incognito Private Mode:</strong> Enable Incognito Mode in Settings to watch videos without saving history, progress percentages, or recently played records.
-          </div>
-        </div>
-      </div>
-    </section>
+        <div class="card-body">
+          <div class="feature-grid-3">
+            <div class="feature-box">
+              <div class="box-icon">❤️</div>
+              <h4>Favorites Bookmark</h4>
+              <p>1-tap heart button on any video or folder to instantly pin your most-loved movies to the top shelf.</p>
+            </div>
 
-    <!-- --------------------------------------------------- -->
-    <!-- CHAPTER 08: SAFE DELETION & RECYCLE BIN             -->
-    <!-- --------------------------------------------------- -->
-    @if (isSectionVisible('recycle-bin')) {
-    <section id="sec-recycle-bin" class="guide-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">08</div>
-        <div class="header-titles">
-          <h3>🗑️ Safe File Deletion & Recycle Bin</h3>
-          <p>Two-stage deletion protection with 30-day temporary retention and instant file recovery</p>
-        </div>
-      </div>
+            <div class="feature-box">
+              <div class="box-icon">📑</div>
+              <h4>Custom Playlists</h4>
+              <p>Create unlimited custom playlists (e.g. "Workout Music", "Series Marathon", "Study Lectures") with drag-to-reorder.</p>
+            </div>
 
-      <div class="card-body">
-        <div class="recycle-flow-diagram">
-          <div class="flow-step">
-            <div class="flow-icon">🗑️</div>
-            <h5>1. Delete Video</h5>
-            <p>Video is safely moved to the in-app Recycle Bin instead of permanent disk erase.</p>
+            <div class="feature-box">
+              <div class="box-icon">▶️</div>
+              <h4>Floating Resume FAB</h4>
+              <p>A glowing floating play button on the Home screen lets you resume your last video at the exact millisecond.</p>
+            </div>
           </div>
-          <div class="flow-arrow">➔</div>
-          <div class="flow-step">
-            <div class="flow-icon">⏳</div>
-            <h5>2. 30-Day Safe Retention</h5>
-            <p>Keeps the video accessible for 30 days in case of accidental deletion.</p>
-          </div>
-          <div class="flow-arrow">➔</div>
-          <div class="flow-step">
-            <div class="flow-icon">♻️</div>
-            <h5>3. Restore Anytime</h5>
-            <p>Tap "Restore" to move the video back to its original directory with all watch history intact.</p>
+
+          <div class="incognito-note">
+            <span class="icon">🕶️</span>
+            <div>
+              <strong>Incognito Private Mode:</strong> Enable Incognito Mode in Settings to watch videos without saving history, progress percentages, or recently played records.
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
     }
 
     <!-- --------------------------------------------------- -->
-    <!-- CHAPTER 09: HARDWARE KEYS, EARPHONES & PRO TIPS     -->
+    <!-- CHAPTER 08: SAFE RECYCLE BIN & SECURE VIDEO VAULT   -->
+    <!-- --------------------------------------------------- -->
+    @if (isSectionVisible('recycle-bin')) {
+      <section id="sec-recycle-bin" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">08</div>
+          <div class="header-titles">
+            <h3>🗑️ Safe Recycle Bin &amp; Secure Video Vault</h3>
+            <p>Two-stage deletion protection with 30-day retention, and biometric/PIN private video vault</p>
+          </div>
+        </div>
+
+        <div class="card-body">
+          <div class="recycle-flow-diagram">
+            <div class="flow-step">
+              <div class="flow-icon">🗑️</div>
+              <h5>1. Delete Video</h5>
+              <p>Video is safely moved to the local Recycle Bin (.vidora_trash) instead of immediate permanent deletion.</p>
+            </div>
+            <div class="flow-arrow">➔</div>
+            <div class="flow-step">
+              <div class="flow-icon">⏳</div>
+              <h5>2. 30-Day Retention</h5>
+              <p>Keeps the video safely staged for 30 days in case of accidental or mistaken deletion.</p>
+            </div>
+            <div class="flow-arrow">➔</div>
+            <div class="flow-step">
+              <div class="flow-icon">♻️</div>
+              <h5>3. Restore Anytime</h5>
+              <p>Tap "Restore" to move the video back to its original folder with all playback history intact.</p>
+            </div>
+          </div>
+
+          <!-- Secure Video Vault Breakdown -->
+          <div class="deep-dive-box">
+            <div class="deep-dive-title">
+              <span class="icon">🔒</span>
+              <h4>Secure Video Vault Protection (.vidora_vault)</h4>
+            </div>
+            <div class="decoder-cards-row">
+              <div class="decoder-card">
+                <span class="badge hw-badge">PIN &amp; Biometrics</span>
+                <h5>Device-Grade Security</h5>
+                <p>Protect sensitive videos using your custom 4-digit PIN or Android native BiometricPrompt fingerprint authentication.</p>
+              </div>
+              <div class="decoder-card">
+                <span class="badge hwp-badge">File Isolation</span>
+                <h5>Hidden Storage</h5>
+                <p>Files moved to the vault are isolated into a protected directory, hidden from external galleries and system scanners.</p>
+              </div>
+              <div class="decoder-card">
+                <span class="badge sw-badge">Private Playback</span>
+                <h5>Zero History Leak</h5>
+                <p>Videos played within the vault bypass public watch history, continue watching shelf, and resume queues for complete privacy.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    }
+
+    <!-- --------------------------------------------------- -->
+    <!-- CHAPTER 09: PIP, BACKGROUND AUDIO & SHORTCUTS       -->
     <!-- --------------------------------------------------- -->
     @if (isSectionVisible('shortcuts-tips')) {
-    <section id="sec-shortcuts-tips" class="guide-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">09</div>
-        <div class="header-titles">
-          <h3>⚡ Hardware Keys, Earphones & Pro Tips</h3>
-          <p>Control your playback with physical phone buttons, wired earphones, and Bluetooth headsets</p>
+      <section id="sec-shortcuts-tips" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">09</div>
+          <div class="header-titles">
+            <h3>⚡ PiP, Background Audio &amp; Shortcuts</h3>
+            <p>Floating Picture-in-Picture window, background audio playback, hardware buttons &amp; earphone remotes</p>
+          </div>
         </div>
-      </div>
 
-      <div class="card-body">
-        <div class="shortcuts-table">
-          <div class="shortcut-item">
-            <span class="sc-key">Single Earphone Click</span>
-            <span class="sc-action">Toggle Play / Pause</span>
-          </div>
-          <div class="shortcut-item">
-            <span class="sc-key">Double Earphone Click</span>
-            <span class="sc-action">Skip to Next Video in Queue</span>
-          </div>
-          <div class="shortcut-item">
-            <span class="sc-key">Triple Earphone Click</span>
-            <span class="sc-action">Jump to Previous Video</span>
-          </div>
-          <div class="shortcut-item">
-            <span class="sc-key">Physical Volume Up/Down</span>
-            <span class="sc-action">Adjust Volume with HUD Feedback</span>
-          </div>
-          <div class="shortcut-item">
-            <span class="sc-key">Picture-in-Picture (PiP)</span>
-            <span class="sc-action">Tap PiP button to float video over other apps</span>
-          </div>
-          <div class="shortcut-item">
-            <span class="sc-key">Sleep Timer</span>
-            <span class="sc-action">Set 15m/30m/60m timer to auto-pause video</span>
+        <div class="card-body">
+          <div class="shortcuts-table">
+            <div class="shortcut-item">
+              <span class="sc-key">Picture-in-Picture (PiP)</span>
+              <span class="sc-action">Tap PiP button in top bar or press Android Home to float video over other apps</span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-key">Background Playback</span>
+              <span class="sc-action">Audio continues playing when screen is locked or switching apps with lock-screen media controls</span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-key">Single Earphone Click</span>
+              <span class="sc-action">Toggle Play / Pause</span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-key">Double Earphone Click</span>
+              <span class="sc-action">Skip to Next Video in Queue</span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-key">Triple Earphone Click</span>
+              <span class="sc-action">Jump to Previous Video</span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-key">Physical Volume Up/Down</span>
+              <span class="sc-action">Adjust Volume with HUD Feedback (supports boost up to 200%)</span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-key">Sleep Timer</span>
+              <span class="sc-action">Set 15m / 30m / 60m / 90m timer in quick tools to auto-pause video</span>
+            </div>
+            <div class="shortcut-item">
+              <span class="sc-key">Screen Touch Lock</span>
+              <span class="sc-action">Lock screen touch input to prevent accidental interruptions</span>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
     }
 
     <!-- --------------------------------------------------- -->
     <!-- CHAPTER 10: FAQ & TROUBLESHOOTING GUIDE             -->
     <!-- --------------------------------------------------- -->
     @if (isSectionVisible('faq-troubleshooting')) {
-    <section id="sec-faq-troubleshooting" class="guide-card">
-      <div class="card-header">
-        <div class="chapter-number-badge">10</div>
-        <div class="header-titles">
-          <h3>❓ Frequently Asked Questions & Troubleshooting</h3>
-          <p>Instant answers and step-by-step diagnostic solutions</p>
+      <section id="sec-faq-troubleshooting" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">10</div>
+          <div class="header-titles">
+            <h3>❓ Frequently Asked Questions & Troubleshooting</h3>
+            <p>Instant answers and step-by-step diagnostic solutions</p>
+          </div>
         </div>
-      </div>
 
-      <div class="card-body">
-        <div class="faq-accordion-list">
-          @for (faq of filteredFaqs(); track faq.q; let i = $index) {
-            <div class="faq-accordion-item" [class.expanded]="expandedFaqIndex() === i">
-              <button class="faq-question-btn" (click)="toggleFaq(i)">
-                <div class="q-left">
-                  <span class="faq-tag-badge">{{ faq.tag }}</span>
-                  <span class="q-title">{{ faq.q }}</span>
-                </div>
-                <span class="expand-icon">{{ expandedFaqIndex() === i ? '−' : '+' }}</span>
-              </button>
-              @if (expandedFaqIndex() === i) {
-                <div class="faq-answer-body">
-                  <p>{{ faq.a }}</p>
-                </div>
-              }
-            </div>
-          }
+        <div class="card-body">
+          <div class="faq-accordion-list">
+            @for (faq of filteredFaqs(); track faq.q; let i = $index) {
+              <div class="faq-accordion-item" [class.expanded]="expandedFaqIndex() === i">
+                <button class="faq-question-btn" (click)="toggleFaq(i)">
+                  <div class="q-left">
+                    <span class="faq-tag-badge">{{ faq.tag }}</span>
+                    <span class="q-title">{{ faq.q }}</span>
+                  </div>
+                  <span class="expand-icon">{{ expandedFaqIndex() === i ? '−' : '+' }}</span>
+                </button>
+                @if (expandedFaqIndex() === i) {
+                  <div class="faq-answer-body">
+                    <p>{{ faq.a }}</p>
+                  </div>
+                }
+              </div>
+            }
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
     }
+
+    <!-- --------------------------------------------------- -->
+    <!-- NEED MORE HELP FOOTER CARD                          -->
+    <!-- --------------------------------------------------- -->
+    <div class="manual-footer-card">
+      <div class="footer-icon">🤝</div>
+      <div class="footer-text">
+        <h4>Need Personalized Help or Feature Requests?</h4>
+        <p>Our team continuously improves Vidora Player based on user feedback. Let us know what you think!</p>
+      </div>
+      <div class="footer-actions">
+        <button class="footer-action-btn primary" (click)="goBack()">
+          Done & Return
+        </button>
+      </div>
+    </div>
 
   </main>
 </div>

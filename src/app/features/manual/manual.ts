@@ -2,10 +2,10 @@ import { Component, computed, inject, signal, ElementRef, ViewChild, OnInit, OnD
 import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
-import { App } from '@capacitor/app';
 import { ThemeService, ClassicColor } from '../../core/services/theme';
 import { SettingsService } from '../../core/services/settings';
 import { AppInfoService } from '../../core/services/app-info';
+import { NavigationService } from '../../core/services/navigation';
 import { TranslatePipe } from '../../core/services/translation';
 
 export interface ManualSection {
@@ -16,6 +16,30 @@ export interface ManualSection {
   subtitle: string;
   badge?: string;
   keywords: string[];
+}
+
+export interface TouchGestureItem {
+  gesture: string;
+  direction: string;
+  action: string;
+  detail: string;
+  icon: string;
+}
+
+export interface CodecCapability {
+  format: string;
+  hwSupported: boolean;
+  swSupported: boolean;
+  maxRes: string;
+  notes: string;
+}
+
+export interface TroubleshootingItem {
+  problem: string;
+  cause: string;
+  solution: string;
+  actionLabel?: string;
+  actionRoute?: string;
 }
 
 export interface GestureGuideItem {
@@ -30,6 +54,13 @@ export interface FaqManualItem {
   q: string;
   a: string;
   tag: string;
+}
+
+export interface SimGestureFeedback {
+  type: string;
+  title: string;
+  val: string;
+  icon: string;
 }
 
 @Component({
@@ -47,29 +78,9 @@ export class Manual implements OnInit, OnDestroy {
   readonly themeService = inject(ThemeService);
   private readonly settingsService = inject(SettingsService);
   readonly appInfoService = inject(AppInfoService);
+  private readonly navService = inject(NavigationService);
 
   readonly appVersion = computed(() => `v${this.appInfoService.version()} Pro`);
-  private backListener: any = null;
-
-  async ngOnInit(): Promise<void> {
-    try {
-      this.backListener = await App.addListener('backButton', () => {
-        this.goBack();
-      });
-    } catch {
-      // web fallback
-    }
-  }
-
-  ngOnDestroy(): void {
-    if (this.backListener) {
-      this.backListener.remove();
-      this.backListener = null;
-    }
-    if (this.hudTimeout) {
-      clearTimeout(this.hudTimeout);
-    }
-  }
 
   // App Theme State
   readonly activeTheme = this.themeService.activeClassicColor;
@@ -83,11 +94,15 @@ export class Manual implements OnInit, OnDestroy {
   // Search Filter State
   readonly searchQuery = signal<string>('');
 
-  // Document Text Size Scaling
-  readonly documentZoom = signal<number>(100); // 80% to 150%
+  // Document Text Size Scaling (80% to 140%)
+  readonly documentZoom = signal<number>(100);
+
+  // Simulated Gesture Live Preview State (for Chapter 02 interactive demo)
+  readonly simGestureFeedback = signal<SimGestureFeedback | null>(null);
+  private gestureFeedbackTimeout: any = null;
 
   // =========================================================
-  // INTERACTIVE PINCH-TO-ZOOM SIMULATOR STATE
+  // INTERACTIVE PINCH-TO-ZOOM SIMULATOR STATE (Chapter 03)
   // =========================================================
   readonly simZoom = signal<number>(1.0); // 0.5x to 4.0x
   readonly simPanX = signal<number>(0);
@@ -104,67 +119,68 @@ export class Manual implements OnInit, OnDestroy {
   @ViewChild('zoomPlayground', { static: false }) zoomPlaygroundRef!: ElementRef<HTMLDivElement>;
 
   // =========================================================
-  // SECTIONS DEFINITION
+  // SECTIONS DEFINITION (10 Core Chapters)
   // =========================================================
   readonly sections: ManualSection[] = [
     {
       id: 'getting-started',
       number: '01',
       icon: '🚀',
-      title: 'Getting Started & Overview',
+      title: 'Getting Started',
       subtitle: 'Engine architecture, permissions & media formats',
       badge: 'Core',
-      keywords: ['start', 'permission', 'storage', 'formats', 'mp4', 'mkv', 'codecs', 'media3', 'decoder', 'hw', 'sw'],
+      keywords: ['start', 'permission', 'storage', 'formats', 'mp4', 'mkv', 'codecs', 'media3', 'decoder', 'hw', 'sw', 'hardware', 'software', 'mediastore', 'android 10', 'android 16', 'privacy'],
     },
     {
       id: 'player-gestures',
       number: '02',
       icon: '🎬',
-      title: 'Player & Gesture Controls',
+      title: 'Player Gestures',
       subtitle: 'Swipe, tap, seek, lock & screen controls',
       badge: 'Interactive',
-      keywords: ['gesture', 'swipe', 'brightness', 'volume', 'seek', 'double tap', 'long press', 'lock', 'speed', 'turbo', 'loop', 'ab repeat', 'night mode', 'pip', 'timer'],
+      keywords: ['gesture', 'swipe', 'brightness', 'volume', 'boost', 'seek', 'double tap', 'long press', 'lock', 'speed', 'turbo', 'loop', 'ab repeat', 'night mode', 'pip', 'timer', 'quick tools'],
     },
     {
       id: 'pinch-to-zoom',
       number: '03',
       icon: '🔍',
-      title: 'Pinch-to-Zoom Feature',
+      title: 'Pinch-to-Zoom',
       subtitle: '2-finger zoom in video player & interactive explorer',
-      badge: 'New Feature',
-      keywords: ['pinch', 'zoom', 'magnify', 'scale', 'aspect', 'multitouch', 'two finger', 'pan', 'inspect'],
+      badge: 'Spotlight',
+      keywords: ['pinch', 'zoom', 'magnify', 'scale', 'aspect', 'multitouch', 'two finger', 'pan', 'inspect', 'playground', 'demo'],
     },
     {
       id: 'theme-sync',
       number: '04',
       icon: '🎨',
-      title: 'Themes & Aesthetics',
+      title: 'Theme Sync',
       subtitle: '36 designer colors & real-time CSS token synchronization',
       badge: '36 Colors',
-      keywords: ['theme', 'color', 'palette', 'light', 'dark', 'adaptive', 'accent', 'gradient', 'styling', 'customization'],
+      keywords: ['theme', 'color', 'palette', 'light', 'dark', 'adaptive', 'accent', 'gradient', 'styling', 'customization', 'ambiance'],
     },
     {
       id: 'subtitles-audio',
       number: '05',
       icon: '💬',
-      title: 'Subtitles & Multi-Audio',
-      subtitle: 'Captions styling, sync delay & audio tracks',
+      title: 'Subtitles & Audio',
+      subtitle: 'Captions styling, sync delay, 200% boost & equalizer',
       badge: 'Media Engine',
-      keywords: ['subtitle', 'caption', 'font', 'color', 'delay', 'offset', 'sync', 'audio', 'track', 'language', 'boost', 'sound'],
+      keywords: ['subtitle', 'caption', 'font', 'color', 'delay', 'offset', 'sync', 'audio', 'track', 'language', 'boost', 'sound', 'equalizer', 'bluetooth', 'lip sync', 'presets'],
     },
     {
       id: 'library-sorting',
       number: '06',
       icon: '📁',
-      title: 'Library, Views & Sorting',
+      title: 'Library & Sorting',
       subtitle: 'View modes, 10 sorting algorithms & batch actions',
+      badge: '10 Modes',
       keywords: ['library', 'folder', 'files', 'grid', 'list', 'sort', 'date', 'size', 'resolution', 'fps', 'batch', 'select', 'metadata', 'inspector'],
     },
     {
       id: 'playlists-history',
       number: '07',
       icon: '📑',
-      title: 'Playlists & Watch History',
+      title: 'Playlists & Resume',
       subtitle: 'Custom playlists, resume FAB & incognito mode',
       keywords: ['playlist', 'favorites', 'history', 'resume', 'continue watching', 'progress', 'incognito', 'private'],
     },
@@ -172,25 +188,28 @@ export class Manual implements OnInit, OnDestroy {
       id: 'recycle-bin',
       number: '08',
       icon: '🗑️',
-      title: 'Safe Delete & Recycle Bin',
-      subtitle: '30-day retention protection & instant restore',
-      keywords: ['delete', 'trash', 'recycle', 'restore', 'recover', 'safe', 'storage'],
+      title: 'Safe Recycle Bin & Secure Vault',
+      subtitle: '30-day trash recovery & PIN/biometric video vault',
+      badge: 'Security',
+      keywords: ['delete', 'trash', 'recycle', 'restore', 'recover', 'safe', 'storage', 'retention', 'vault', 'secure', 'private', 'pin', 'biometric', 'hide', 'lock'],
     },
     {
       id: 'shortcuts-tips',
       number: '09',
       icon: '⚡',
-      title: 'Shortcuts, Earphones & Tips',
-      subtitle: 'Hardware keys, remote earphone clicks & battery tips',
-      keywords: ['shortcut', 'hardware', 'volume key', 'earphone', 'bluetooth', 'remote', 'battery', 'amoled', 'pro tips'],
+      title: 'PiP, Background Audio & Shortcuts',
+      subtitle: 'Floating PiP overlay, background audio playback & hardware controls',
+      badge: 'Multi-Task',
+      keywords: ['shortcut', 'hardware', 'volume key', 'earphone', 'bluetooth', 'remote', 'pip', 'picture in picture', 'floating', 'background', 'audio', 'battery', 'amoled', 'pro tips'],
     },
     {
       id: 'faq-troubleshooting',
       number: '10',
       icon: '❓',
-      title: 'FAQ & Troubleshooting',
+      title: 'FAQ & Help',
       subtitle: 'Solutions for common questions & playback diagnostics',
-      keywords: ['faq', 'troubleshooting', 'help', 'problem', 'lag', 'codec', 'sound issue', 'black screen', 'report'],
+      badge: 'Support',
+      keywords: ['faq', 'troubleshooting', 'help', 'problem', 'lag', 'codec', 'sound issue', 'black screen', 'report', 'question'],
     },
   ];
 
@@ -200,15 +219,15 @@ export class Manual implements OnInit, OnDestroy {
       icon: '☀️',
       title: 'Left Screen Drag',
       action: 'Vertical Swipe (Left Half)',
-      description: 'Slide finger up or down on the left side of the screen to adjust brightness from 5% to 100%. A sleek brightness HUD appears on the right edge.',
+      description: 'Slide finger up or down on the left side of the screen to adjust brightness from 5% to 100%. A sleek brightness HUD appears instantly.',
       tip: 'Night mode dimming allows ultra-low brightness in pitch-black rooms.'
     },
     {
       icon: '🔊',
       title: 'Right Screen Drag',
       action: 'Vertical Swipe (Right Half)',
-      description: 'Slide finger up or down on the right side of the screen to smoothly regulate audio volume from 0% to 100%. Volume HUD appears on the left edge.',
-      tip: 'Works in harmony with physical Android volume hardware keys.'
+      description: 'Slide finger up or down on the right side of the screen to regulate volume from 0% to 100%, and continue swiping upward to activate Audio Boost up to 200%.',
+      tip: 'Volume boost amplifies quiet dialogues; works in sync with hardware volume keys.'
     },
     {
       icon: '⏩',
@@ -273,7 +292,12 @@ export class Manual implements OnInit, OnDestroy {
     {
       tag: 'Themes & Aesthetics',
       q: 'How does theme synchronization work across the app?',
-      a: 'Vidora Player features 36 Designer Classic Color Themes (Electric Blue, Cyber Cyan, Royal Amethyst, Rose Gold, Emerald Luxe, Carbon Platinum, etc.) and 3 Ambiance Modes (Adaptive, Light, Dark). Whenever you pick a theme, all header gradients, borders, badges, buttons, and HUD controls update across the entire app synchronously.'
+      a: 'Vidora Player features 36 Designer Classic Color Themes and 3 Ambiance Modes (Adaptive, Light, Dark). Whenever you pick a theme, all header gradients, borders, badges, buttons, and HUD controls update across the entire app synchronously in real time.'
+    },
+    {
+      tag: 'Pinch-to-Zoom',
+      q: 'Can I zoom into any video format while playing?',
+      a: 'Yes! Vidora Player uses hardware-accelerated matrix transformations for Pinch-to-Zoom. It works with all MP4, MKV, WebM, and AVI videos at up to 400% magnification with zero stutter and zero video reloading.'
     },
     {
       tag: 'Subtitles & Sync',
@@ -281,9 +305,24 @@ export class Manual implements OnInit, OnDestroy {
       a: 'Open the Subtitle settings panel in the player controls. Use the Subtitle Delay slider to shift captions forward or backward in 100ms increments (+/- 5.0 seconds). You can also customize subtitle font size, color, background opacity, and vertical position.'
     },
     {
+      tag: 'Subtitles & Audio',
+      q: 'How do I fix Bluetooth headphone audio delay?',
+      a: 'Open Audio Settings in the player and adjust the Audio Sync Delay slider from -500ms to +500ms in 50ms steps until speech matches lip movement. The player automatically remembers this offset.'
+    },
+    {
       tag: 'File Management',
       q: 'Where do deleted videos go?',
       a: 'Deleted videos are safely moved to the in-app Recycle Bin for 30 days before permanent deletion. You can visit the Recycle Bin from Home Settings at any time to restore videos back to their original folder or permanently delete them.'
+    },
+    {
+      tag: 'Security & Vault',
+      q: 'How does the Secure Video Vault protect my files?',
+      a: 'The Secure Video Vault isolates your private videos inside a hidden, protected storage folder (.vidora_vault). It requires your custom 4-digit PIN or device biometric (fingerprint/face) authentication to access. Vault videos are hidden from Android gallery apps and third-party media scanners.'
+    },
+    {
+      tag: 'Multitasking & Audio',
+      q: 'How do Picture-in-Picture (PiP) and Background Playback work?',
+      a: 'Tap the PiP icon in the player top bar or press your Android Home button during playback to shrink the video into a movable floating overlay window. To listen with your screen locked or while using other apps, enable Background Playback in Player Settings—playback continues seamlessly with notification controls on your lock screen.'
     },
     {
       tag: 'Performance & Decoders',
@@ -301,7 +340,7 @@ export class Manual implements OnInit, OnDestroy {
   readonly filteredSections = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
     if (!q) return this.sections;
-    return this.sections.filter(s => 
+    return this.sections.filter(s =>
       s.title.toLowerCase().includes(q) ||
       s.subtitle.toLowerCase().includes(q) ||
       s.keywords.some(k => k.includes(q))
@@ -322,18 +361,54 @@ export class Manual implements OnInit, OnDestroy {
   // Expanded FAQ state
   readonly expandedFaqIndex = signal<number | null>(0);
 
+  private readonly navCleanups: (() => void)[] = [];
+
+  ngOnInit(): void {
+    this.navCleanups.push(
+      this.navService.registerHandler('manual-page', 10, () => {
+        this.goBack();
+        return true;
+      })
+    );
+
+    // Check if route has an anchor / section target
+    const targetSection = this.route.snapshot.queryParams['section'];
+    if (targetSection && this.sections.some(s => s.id === targetSection)) {
+      setTimeout(() => {
+        this.selectSection(targetSection);
+      }, 200);
+    } else {
+      setTimeout(() => {
+        const body = document.querySelector('.manual-content-body') as HTMLElement;
+        if (body) {
+          body.scrollTop = 0;
+        }
+      }, 0);
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.navCleanups.forEach((fn) => fn());
+    if (this.hudTimeout) clearTimeout(this.hudTimeout);
+    if (this.gestureFeedbackTimeout) clearTimeout(this.gestureFeedbackTimeout);
+  }
+
   // =========================================================
   // ACTIONS & NAVIGATION
   // =========================================================
 
   goBack(): void {
     const from = this.route.snapshot.queryParams['from'];
+    const scroll = this.route.snapshot.queryParams['scroll'];
+    const subpage = this.route.snapshot.queryParams['subpage'];
     if (from === 'settings') {
-      this.router.navigate(['/'], { queryParams: { settings: 'open' } });
-    } else if (window.history.length > 1) {
-      this.location.back();
+      this.navService.goBack('/', { 
+        settings: 'open', 
+        scroll: scroll || undefined,
+        subpage: subpage || undefined 
+      });
     } else {
-      this.router.navigate(['/']);
+      this.navService.goBack('/');
     }
   }
 
@@ -349,11 +424,10 @@ export class Manual implements OnInit, OnDestroy {
     this.router.navigate(['/player']);
   }
 
-    isSectionVisible(sectionId: string): boolean {
-    if (this.searchQuery().trim()) {
-      return this.filteredSections().some(s => s.id === sectionId);
-    }
-    return this.activeSectionId() === sectionId;
+  isSectionVisible(sectionId: string): boolean {
+    const q = this.searchQuery().trim().toLowerCase();
+    if (!q) return true; // Show all sections during normal browsing
+    return this.filteredSections().some(s => s.id === sectionId);
   }
 
   selectSection(id: string): void {
@@ -362,14 +436,52 @@ export class Manual implements OnInit, OnDestroy {
     if (element) {
       element.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+    this.scrollTabIntoView(id);
+  }
+
+  private scrollTabIntoView(id: string): void {
+    const tabEl = document.getElementById('tab-' + id);
+    if (tabEl) {
+      tabEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  }
+
+  onContentScroll(event: Event): void {
+    const container = event.target as HTMLElement;
+    if (!container || this.searchQuery().trim()) return;
+
+    const scrollPos = container.scrollTop + 140;
+    for (let i = this.sections.length - 1; i >= 0; i--) {
+      const sec = this.sections[i];
+      const el = document.getElementById('sec-' + sec.id);
+      if (el && el.offsetTop <= scrollPos) {
+        if (this.activeSectionId() !== sec.id) {
+          this.activeSectionId.set(sec.id);
+          this.scrollTabIntoView(sec.id);
+        }
+        break;
+      }
+    }
   }
 
   setSearch(q: string): void {
+    if (this.searchQuery() === q) {
+      this.clearSearch();
+      return;
+    }
     this.searchQuery.set(q);
+    if (q.trim()) {
+      const first = this.filteredSections()[0];
+      if (first) {
+        this.activeSectionId.set(first.id);
+      }
+    }
   }
 
   clearSearch(): void {
     this.searchQuery.set('');
+    this.activeSectionId.set('getting-started');
+    this.showHud('Search filter cleared');
   }
 
   toggleFaq(index: number): void {
@@ -381,56 +493,78 @@ export class Manual implements OnInit, OnDestroy {
   }
 
   // =========================================================
+  // INTERACTIVE GESTURE VISUALIZER DEMO (Chapter 02)
+  // =========================================================
+
+  triggerGestureDemo(type: 'brightness' | 'volume' | 'doubletap' | 'turbo' | 'lock'): void {
+    if (this.gestureFeedbackTimeout) clearTimeout(this.gestureFeedbackTimeout);
+
+    let feedback: SimGestureFeedback;
+    switch (type) {
+      case 'brightness':
+        feedback = { type: 'brightness', title: 'Left Swipe Brightness', val: '75%', icon: '☀️' };
+        break;
+      case 'volume':
+        feedback = { type: 'volume', title: 'Right Swipe Volume', val: '80%', icon: '🔊' };
+        break;
+      case 'doubletap':
+        feedback = { type: 'doubletap', title: 'Double-Tap Center', val: 'Play / Pause Toggled', icon: '⏯️' };
+        break;
+      case 'turbo':
+        feedback = { type: 'turbo', title: 'Long-Press Boost', val: '2.0x Turbo Active', icon: '🚀' };
+        break;
+      case 'lock':
+        feedback = { type: 'lock', title: 'Screen Lock', val: 'Controls Locked', icon: '🔒' };
+        break;
+    }
+
+    this.simGestureFeedback.set(feedback);
+    this.gestureFeedbackTimeout = setTimeout(() => {
+      this.simGestureFeedback.set(null);
+    }, 2200);
+  }
+
+  // =========================================================
   // THEME SWITCHER (LIVE SYNCHRONIZATION)
   // =========================================================
 
   selectThemeColor(colorId: string): void {
     this.themeService.setClassicColor(colorId);
-    this.showHud(`Theme synchronized: ${this.activeTheme().name}`);
+    this.showHud(`Theme: ${this.activeTheme().name}`);
   }
 
   toggleThemeMode(): void {
     const current = this.themeMode();
     const next = current === 'dark' ? 'light' : (current === 'light' ? 'adaptive' : 'dark');
     this.themeService.setThemeMode(next);
-    this.showHud(`Ambiance mode: ${next.toUpperCase()}`);
+    this.showHud(`Ambiance: ${next.toUpperCase()}`);
   }
 
   // =========================================================
   // DOCUMENT TEXT SCALING (ACCESSIBILITY & COMFORT)
   // =========================================================
 
-  zoomIn(): void {
-    this.zoomInDocument();
-  }
-
-  zoomOut(): void {
-    this.zoomOutDocument();
-  }
-
-  resetZoom(): void {
-    this.resetDocumentZoom();
-  }
-
   zoomInDocument(): void {
     const current = this.documentZoom();
     if (current < 140) {
-      this.documentZoom.set(current + 10);
-      this.showHud(`Text size: ${this.documentZoom()}%`);
+      const next = current + 10;
+      this.documentZoom.set(next);
+      this.showHud(`Text scale: ${next}%`);
     }
   }
 
   zoomOutDocument(): void {
     const current = this.documentZoom();
     if (current > 80) {
-      this.documentZoom.set(current - 10);
-      this.showHud(`Text size: ${this.documentZoom()}%`);
+      const next = current - 10;
+      this.documentZoom.set(next);
+      this.showHud(`Text scale: ${next}%`);
     }
   }
 
   resetDocumentZoom(): void {
     this.documentZoom.set(100);
-    this.showHud('Text size reset: 100%');
+    this.showHud('Text scale: 100%');
   }
 
   showHud(msg: string): void {
@@ -442,7 +576,7 @@ export class Manual implements OnInit, OnDestroy {
   }
 
   // =========================================================
-  // PINCH-TO-ZOOM SIMULATOR GESTURES & CONTROLS
+  // PINCH-TO-ZOOM SIMULATOR GESTURES & CONTROLS (Chapter 03)
   // =========================================================
 
   onSimTouchStart(event: TouchEvent): void {
@@ -451,7 +585,7 @@ export class Manual implements OnInit, OnDestroy {
       const dy = event.touches[0].clientY - event.touches[1].clientY;
       this.initialPinchDistance = Math.hypot(dx, dy);
       this.initialPinchZoom = this.simZoom();
-    } else if (event.touches.length === 1) {
+    } else if (event.touches.length === 1 && this.simZoom() > 1.0) {
       this.simIsDragging.set(true);
       this.dragStartX = event.touches[0].clientX - this.simPanX();
       this.dragStartY = event.touches[0].clientY - this.simPanY();
@@ -468,8 +602,11 @@ export class Manual implements OnInit, OnDestroy {
       this.simZoom.set(newZoom);
       this.showHud(`Pinch Zoom: ${Math.round(newZoom * 100)}%`);
     } else if (event.touches.length === 1 && this.simIsDragging() && this.simZoom() > 1.0) {
-      this.simPanX.set(event.touches[0].clientX - this.dragStartX);
-      this.simPanY.set(event.touches[0].clientY - this.dragStartY);
+      const maxPan = (this.simZoom() - 1) * 120;
+      const nextX = Math.max(-maxPan, Math.min(maxPan, event.touches[0].clientX - this.dragStartX));
+      const nextY = Math.max(-maxPan, Math.min(maxPan, event.touches[0].clientY - this.dragStartY));
+      this.simPanX.set(nextX);
+      this.simPanY.set(nextY);
     }
   }
 
@@ -494,8 +631,11 @@ export class Manual implements OnInit, OnDestroy {
 
   onSimMouseMove(event: MouseEvent): void {
     if (this.simIsDragging() && this.simZoom() > 1.0) {
-      this.simPanX.set(event.clientX - this.dragStartX);
-      this.simPanY.set(event.clientY - this.dragStartY);
+      const maxPan = (this.simZoom() - 1) * 120;
+      const nextX = Math.max(-maxPan, Math.min(maxPan, event.clientX - this.dragStartX));
+      const nextY = Math.max(-maxPan, Math.min(maxPan, event.clientY - this.dragStartY));
+      this.simPanX.set(nextX);
+      this.simPanY.set(nextY);
     }
   }
 
@@ -526,6 +666,6 @@ export class Manual implements OnInit, OnDestroy {
       this.simPanX.set(0);
       this.simPanY.set(0);
     }
-    this.showHud(`Zoom level: ${Math.round(level * 100)}%`);
+    this.showHud(`Zoom: ${Math.round(level * 100)}%`);
   }
 }

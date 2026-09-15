@@ -3,12 +3,14 @@ import { Location } from '@angular/common';
 import { Router, ActivatedRoute } from '@angular/router';
 import { App } from '@capacitor/app';
 import { ThemeService, ThemeMode, ClassicColor, CLASSIC_THEMES } from '../../core/services/theme';
-import { TranslatePipe } from '../../core/services/translation';
+import { NavigationService } from '../../core/services/navigation';
+import { TranslationService } from '../../core/services/translation';
+import { VidoraIconComponent } from '../../shared/components/vidora-icon';
 
 @Component({
   selector: 'app-theme',
   standalone: true,
-  imports: [TranslatePipe],
+  imports: [VidoraIconComponent],
   templateUrl: './theme.html',
   styleUrl: './theme.scss'
 })
@@ -17,6 +19,12 @@ export class Theme implements AfterViewInit, OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly location = inject(Location);
   readonly themeService = inject(ThemeService);
+  private readonly navService = inject(NavigationService);
+  readonly translationService = inject(TranslationService);
+
+  t(key: string, defaultText?: string): string {
+    return this.translationService.t(key, defaultText);
+  }
 
   readonly activeMode = this.themeService.mode;
   readonly activeClassicColor = this.themeService.activeClassicColor;
@@ -49,27 +57,35 @@ export class Theme implements AfterViewInit, OnInit, OnDestroy {
   // Action states: 'idle' | 'loading' | 'using'
   readonly applyState = signal<'idle' | 'loading' | 'using'>('idle');
   readonly toastMessage = signal<string | null>(null);
-  private backListener: any = null;
+  private readonly navCleanups: (() => void)[] = [];
 
   @ViewChild('colorSliderTrack') colorSliderTrack?: ElementRef<HTMLDivElement>;
 
-  async ngOnInit(): Promise<void> {
-    try {
-      this.backListener = await App.addListener('backButton', () => {
+  ngOnInit(): void {
+    this.navCleanups.push(
+      this.navService.registerHandler('theme-preview-modal', 50, () => {
+        if (this.previewModalOpen()) {
+          this.closePreviewModal();
+          return true;
+        }
+        return false;
+      }),
+      this.navService.registerHandler('theme-page', 10, () => {
         this.goBack();
-      });
-    } catch {
-      // ignore
-    }
+        return true;
+      })
+    );
   }
 
   ngOnDestroy(): void {
-    if (this.backListener) {
-      this.backListener.remove();
-    }
+    this.navCleanups.forEach((fn) => fn());
   }
 
   ngAfterViewInit(): void {
+    const content = document.querySelector('.theme-content') as HTMLElement;
+    if (content) {
+      content.scrollTop = 0;
+    }
     // Scroll carousel to active color if available
     this.scrollSliderToActive();
   }
@@ -172,12 +188,11 @@ export class Theme implements AfterViewInit, OnInit, OnDestroy {
       return;
     }
     const from = this.route.snapshot.queryParams['from'];
+    const scroll = this.route.snapshot.queryParams['scroll'];
     if (from === 'settings') {
-      this.router.navigate(['/'], { queryParams: { settings: 'open' } });
-    } else if (window.history.length > 1) {
-      this.location.back();
+      this.navService.goBack('/', { settings: 'open', scroll: scroll || undefined });
     } else {
-      this.router.navigate(['/']);
+      this.navService.goBack('/');
     }
   }
 

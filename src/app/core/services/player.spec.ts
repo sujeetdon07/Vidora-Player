@@ -52,4 +52,14 @@ describe('PlayerService', () => {
     await service.connect(div);
     expect(service.isPlaying()).toBe(false);
   });
+
+  it('should support setting HW, HW+, and SW decoder modes', async () => {
+    expect(service.currentDecoderMode()).toBe('HW');
+    await service.setDecoderMode('HW+');
+    expect(service.currentDecoderMode()).toBe('HW+');
+    await service.setDecoderMode('SW');
+    expect(service.currentDecoderMode()).toBe('SW');
+    await service.setDecoderMode('HW');
+    expect(service.currentDecoderMode()).toBe('HW');
+  });
 });

@@ -27,6 +27,16 @@ export const routes: Routes = [
       import('./features/manual/manual').then((m) => m.Manual),
   },
   {
+    path: 'recycle-bin',
+    loadComponent: () =>
+      import('./features/recycle-bin/recycle-bin').then((m) => m.RecycleBin),
+  },
+  {
+    path: 'vault',
+    loadComponent: () =>
+      import('./features/vault/vault').then((m) => m.Vault),
+  },
+  {
     path: '**',
     redirectTo: '',
   },

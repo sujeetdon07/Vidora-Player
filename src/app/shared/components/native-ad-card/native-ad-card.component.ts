@@ -8,11 +8,12 @@ import {
   signal,
   computed,
   ElementRef,
+  ViewChild,
   ChangeDetectionStrategy,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { Capacitor } from '@capacitor/core';
 import { AdMobService, NativeAdData } from '../../../core/services/admob';
-import { ThemeService } from '../../../core/services/theme';
 
 @Component({
   selector: 'app-native-ad-card',
@@ -21,109 +22,186 @@ import { ThemeService } from '../../../core/services/theme';
   templateUrl: './native-ad-card.component.html',
   styleUrl: './native-ad-card.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '[class.ad-loaded]': 'isAdLoaded()',
+    '[class.ad-hidden]': '!isAdLoaded()',
+  },
 })
 export class NativeAdCardComponent implements OnInit, AfterViewInit, OnDestroy {
   @Input({ required: true }) slotId!: string;
   @Input() compact = false;
 
+  @ViewChild('adContainer') adContainer?: ElementRef<HTMLElement>;
+
   private readonly el = inject(ElementRef);
   readonly admobService = inject(AdMobService);
-  readonly themeService = inject(ThemeService);
+  readonly isWeb = !Capacitor.isNativePlatform();
 
-  readonly isLoading = signal(true);
-  readonly hasError = signal(false);
-  readonly errorMessage = signal('');
+  readonly isAdLoaded = signal(false);
+  readonly isAttached = signal(false);
 
-  private scrollHandler?: () => void;
-  private resizeObserver?: ResizeObserver;
+  private isLoading = false;
+  private intersectionObserver?: IntersectionObserver;
+  private scrollCleanup?: () => void;
+  private rafId: number | null = null;
+  private lastX = -1;
+  private lastY = -1;
 
   readonly adData = computed<NativeAdData | null>(() => {
     return this.admobService.getNativeAd(this.slotId);
   });
 
-  readonly isVisible = computed<boolean>(() => {
-    return this.adData() !== null;
-  });
-
   ngOnInit(): void {
-    // Initial setup
+    void this.loadAndAttach();
   }
 
-  async ngAfterViewInit(): Promise<void> {
-    await this.requestAd();
-    this.setupPositionSync();
+  ngAfterViewInit(): void {
+    this.setupIntersectionTracking();
   }
 
-  private getBounds(): { x: number; y: number; width: number; height: number } {
-    const rect = (this.el.nativeElement as HTMLElement).getBoundingClientRect();
+  private setupIntersectionTracking(): void {
+    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+
+    this.intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio > 0.02) {
+            if (this.isAdLoaded()) {
+              if (!this.isAttached() && Capacitor.isNativePlatform()) {
+                const bounds = this.getBounds();
+                if (bounds.width > 0 && bounds.height > 0) {
+                  void this.admobService.attachNativeView(this.slotId, bounds);
+                  this.isAttached.set(true);
+                  this.startPositionSync();
+                }
+              }
+            } else {
+              void this.loadAndAttach();
+            }
+          } else {
+            this.stopPositionSync();
+            if (this.isAttached()) {
+              void this.admobService.detachNativeView(this.slotId);
+              this.isAttached.set(false);
+            }
+          }
+        }
+      },
+      {
+        threshold: [0, 0.05, 0.25, 0.5, 1.0],
+      }
+    );
+
+    this.intersectionObserver.observe(this.el.nativeElement);
+  }
+
+  private async loadAndAttach(): Promise<void> {
+    if (this.isLoading) return;
+    this.isLoading = true;
+    try {
+      const existing = this.admobService.getNativeAd(this.slotId);
+      let loaded = !!existing;
+      if (!existing) {
+        const data = await this.admobService.loadNativeAd(this.slotId);
+        if (data) {
+          loaded = true;
+        }
+      }
+
+      if (loaded) {
+        this.isAdLoaded.set(true);
+        if (typeof window !== 'undefined') {
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(async () => {
+              if (Capacitor.isNativePlatform() && !this.isAttached()) {
+                const bounds = this.getBounds();
+                if (bounds.width > 0 && bounds.height > 0) {
+                  await this.admobService.attachNativeView(this.slotId, bounds);
+                  this.isAttached.set(true);
+                  this.startPositionSync();
+                }
+              }
+            });
+          });
+        }
+      }
+    } finally {
+      this.isLoading = false;
+    }
+  }
+
+  private startPositionSync(): void {
+    if (typeof window === 'undefined' || !Capacitor.isNativePlatform()) return;
+    if (this.scrollCleanup) return;
+
+    const onScrollOrResize = () => {
+      if (this.rafId !== null) return;
+      this.rafId = window.requestAnimationFrame(() => {
+        this.rafId = null;
+        this.syncPosition();
+      });
+    };
+
+    window.addEventListener('scroll', onScrollOrResize, { passive: true, capture: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+
+    this.scrollCleanup = () => {
+      window.removeEventListener('scroll', onScrollOrResize, { capture: true });
+      window.removeEventListener('resize', onScrollOrResize);
+      if (this.rafId !== null) {
+        window.cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    };
+  }
+
+  private stopPositionSync(): void {
+    if (this.scrollCleanup) {
+      this.scrollCleanup();
+      this.scrollCleanup = undefined;
+    }
+  }
+
+  private syncPosition(): void {
+    if (!this.isAttached() || !Capacitor.isNativePlatform()) return;
+
+    const bounds = this.getBounds();
+    // Check if delta is meaningful (> 1.5px) to prevent unnecessary bridge calls
+    if (Math.abs(bounds.x - this.lastX) < 1.5 && Math.abs(bounds.y - this.lastY) < 1.5) {
+      return;
+    }
+
+    this.lastX = bounds.x;
+    this.lastY = bounds.y;
+
+    const inViewport = bounds.y + bounds.height > bounds.headerBottom && bounds.y < window.innerHeight;
+    void this.admobService.updateNativeViewPosition(this.slotId, bounds, inViewport);
+  }
+
+  private getBounds(): { x: number; y: number; width: number; height: number; headerBottom: number } {
+    const target = this.adContainer?.nativeElement || (this.el.nativeElement as HTMLElement);
+    const rect = target.getBoundingClientRect();
+    const header = typeof document !== 'undefined'
+      ? (document.querySelector('header.home-header, header.library-header, header') as HTMLElement | null)
+      : null;
+    const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
     return {
       x: rect.left,
       y: rect.top,
       width: rect.width || 320,
-      height: rect.height || (this.compact ? 160 : 260),
+      height: rect.height || (this.compact ? 170 : 254),
+      headerBottom,
     };
-  }
-
-  async requestAd(): Promise<void> {
-    this.isLoading.set(true);
-    this.hasError.set(false);
-    this.errorMessage.set('');
-
-    const bounds = this.getBounds();
-
-    try {
-      const data = await this.admobService.loadNativeAd(this.slotId, bounds);
-      if (data) {
-        this.isLoading.set(false);
-        this.hasError.set(false);
-      } else {
-        this.isLoading.set(false);
-        this.hasError.set(true);
-        this.errorMessage.set('No ad returned');
-      }
-    } catch (err: any) {
-      this.isLoading.set(false);
-      this.hasError.set(true);
-      this.errorMessage.set(err?.message || 'Failed to load native ad');
-    }
-  }
-
-  private setupPositionSync(): void {
-    if (typeof window === 'undefined') return;
-
-    this.scrollHandler = () => {
-      if (this.isVisible()) {
-        const bounds = this.getBounds();
-        const inViewport = bounds.y + bounds.height > 0 && bounds.y < window.innerHeight;
-        void this.admobService.updateNativeAdPosition(this.slotId, bounds, inViewport);
-      }
-    };
-
-    window.addEventListener('scroll', this.scrollHandler, { passive: true, capture: true });
-
-    if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(() => {
-        if (this.isVisible()) {
-          const bounds = this.getBounds();
-          void this.admobService.updateNativeAdPosition(this.slotId, bounds, true);
-        }
-      });
-      this.resizeObserver.observe(this.el.nativeElement);
-    }
-  }
-
-  onCtaClick(event: MouseEvent): void {
-    event.stopPropagation();
-    void this.admobService.performNativeAdClick(this.slotId);
   }
 
   ngOnDestroy(): void {
-    if (this.scrollHandler && typeof window !== 'undefined') {
-      window.removeEventListener('scroll', this.scrollHandler, { capture: true });
+    this.stopPositionSync();
+    if (this.intersectionObserver) {
+      this.intersectionObserver.disconnect();
     }
-    if (this.resizeObserver) {
-      this.resizeObserver.disconnect();
-    }
+    void this.admobService.detachNativeView(this.slotId);
     void this.admobService.destroyNativeAd(this.slotId);
   }
 }

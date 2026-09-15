@@ -14,6 +14,11 @@ export interface Video {
   mimeType?: string;
 
   /**
+   * Native MediaStore file path.
+   */
+  filePath?: string;
+
+  /**
    * Native MediaStore folder path.
    */
   folderPath?: string;
@@ -29,6 +34,9 @@ export interface Video {
    * Example: Camera, Downloads, WhatsApp, Movies
    */
   category?: string;
+
+  dateModified?: number;
+  dateAdded?: number;
 
   mediaInfo?: MediaInfo;
 }
@@ -46,6 +54,7 @@ export interface AudioTrackInfo {
   codec?: string;
   bitrate?: number;
   isSelected: boolean;
+  isDefault?: boolean;
 }
 
 export interface SubtitleTrackInfo {
@@ -90,6 +99,7 @@ export interface MediaInfo {
   fileSizeFormatted: string;
   filePath?: string;
   decoder: string;
+  decoderMode?: string;
   hdr: ColorAndHdrInfo;
   audioTracks: AudioTrackInfo[];
   subtitleTracks: SubtitleTrackInfo[];

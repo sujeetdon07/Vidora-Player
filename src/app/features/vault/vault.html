@@ -1,0 +1,520 @@
+<div class="vault-page" [class.theme-light]="isLight()" [class.theme-dark]="!isLight()">
+
+  <!-- ===================================================== -->
+  <!-- LOCKED STATE: PIN / BIOMETRIC AUTHENTICATION          -->
+  <!-- ===================================================== -->
+  @if (!isUnlocked()) {
+    <div class="vault-locked-screen">
+      <!-- Top Navigation Bar -->
+      <header class="locked-header">
+        <button type="button" class="nav-back-btn" (click)="goBack()" aria-label="Go back">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
+          </svg>
+        </button>
+        <div class="locked-header-title">{{ t('vault.title', 'Private Vault') }}</div>
+        <div class="header-placeholder"></div>
+      </header>
+
+      <!-- Central PIN Prompt Card -->
+      <div class="pin-container">
+        <div class="vault-shield-icon-wrap" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="shield-lock-svg">
+            <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 6c1.66 0 3 1.34 3 3v1h1c.55 0 1 .45 1 1v5c0 .55-.45 1-1 1H8c-.55 0-1-.45-1-1v-5c0-.55.45-1 1-1h1v-1c0-1.66 1.34-3 3-3zm0 2c-.55 0-1 .45-1 1v1h2v-1c0-.55-.45-1-1-1z"/>
+          </svg>
+        </div>
+
+        <h2 class="pin-title">
+          @if (pinStep() === 'create') {
+            {{ t('vault.createPin', 'Create Vault PIN') }}
+          } @else if (pinStep() === 'confirm') {
+            {{ t('vault.confirmPin', 'Confirm Vault PIN') }}
+          } @else {
+            {{ t('vault.enterPin', 'Enter Vault PIN') }}
+          }
+        </h2>
+
+        <p class="pin-subtitle">
+          @if (pinStep() === 'create') {
+            {{ t('vault.createPinDesc', 'Set a 6-digit PIN to secure your private videos') }}
+          } @else if (pinStep() === 'confirm') {
+            {{ t('vault.confirmPinDesc', 'Re-enter your 6-digit PIN to confirm') }}
+          } @else {
+            {{ t('vault.enterPinDesc', 'Your private videos are encrypted and locked') }}
+          }
+        </p>
+
+        <!-- 6 PIN Dots Indicator -->
+        <div class="pin-dots-row" [class.shake-anim]="isShaking()">
+          @for (idx of [0, 1, 2, 3, 4, 5]; track idx) {
+            <div
+              class="pin-dot"
+              [class.filled]="enteredPin().length > idx"
+              [class.error]="pinError()"
+            ></div>
+          }
+        </div>
+
+        <!-- Error Message -->
+        @if (pinError(); as err) {
+          <div class="pin-error-banner" role="alert">
+            {{ err }}
+          </div>
+        }
+      </div>
+
+      <!-- Numeric Keypad Grid (3x4) -->
+      <div class="pin-keypad">
+        <div class="keypad-row">
+          <button type="button" class="keypad-btn" (click)="pressDigit('1')">1</button>
+          <button type="button" class="keypad-btn" (click)="pressDigit('2')">2</button>
+          <button type="button" class="keypad-btn" (click)="pressDigit('3')">3</button>
+        </div>
+        <div class="keypad-row">
+          <button type="button" class="keypad-btn" (click)="pressDigit('4')">4</button>
+          <button type="button" class="keypad-btn" (click)="pressDigit('5')">5</button>
+          <button type="button" class="keypad-btn" (click)="pressDigit('6')">6</button>
+        </div>
+        <div class="keypad-row">
+          <button type="button" class="keypad-btn" (click)="pressDigit('7')">7</button>
+          <button type="button" class="keypad-btn" (click)="pressDigit('8')">8</button>
+          <button type="button" class="keypad-btn" (click)="pressDigit('9')">9</button>
+        </div>
+        <div class="keypad-row">
+          <!-- Left Extra Button: Biometric Unlock or Clear -->
+          @if (pinStep() === 'auth' && biometricAvailable() && biometricEnabled()) {
+            <button
+              type="button"
+              class="keypad-btn action-key-btn"
+              (click)="tryBiometricUnlock()"
+              aria-label="Unlock with biometrics"
+              title="Use fingerprint or face unlock"
+            >
+              <svg viewBox="0 0 24 24" class="bio-icon-svg">
+                <path d="M17.81 4.47c-.08 0-.16-.02-.23-.06C15.66 3.42 14 3 12.01 3c-1.98 0-3.86.47-5.57 1.41-.24.13-.54.04-.68-.2-.13-.24-.04-.55.2-.68C7.82 2.52 9.86 2 12.01 2c2.13 0 3.99.47 6.03 1.52.25.13.34.43.21.67-.09.18-.26.28-.44.28zM3.5 9.72c-.1 0-.2-.03-.29-.09-.23-.16-.28-.47-.12-.7.99-1.4 2.25-2.5 3.75-3.27C9.9 4.04 14.1 4.04 17.16 5.66c1.5.77 2.76 1.86 3.75 3.25.16.22.11.54-.12.7-.23.16-.54.11-.7-.12-.9-1.26-2.04-2.25-3.39-2.94-2.87-1.47-6.54-1.47-9.4 0-1.36.7-2.5 1.69-3.4 2.95-.08.14-.23.22-.4.22zm6.25 12.07c-.13 0-.26-.05-.35-.15-.87-.87-1.34-1.43-2.01-2.64-.69-1.23-1.05-2.73-1.05-4.34 0-2.97 2.54-5.39 5.66-5.39s5.66 2.42 5.66 5.39c0 .28-.22.5-.5.5s-.5-.22-.5-.5c0-2.42-2.09-4.39-4.66-4.39-2.57 0-4.66 1.97-4.66 4.39 0 1.44.32 2.77.93 3.85.64 1.15 1.08 1.64 1.85 2.42.2.2.2.51 0 .71-.11.1-.24.16-.37.16zm7.44-3.56c-.19 0-.37-.1-.45-.29-.41-.95-.62-2.26-.62-3.78 0-1.78-.45-3.08-1.39-4.04-.98-1-2.42-1.53-4.13-1.53-1.63 0-3.04.51-4.07 1.48-.96.9-1.47 2.16-1.47 3.65 0 .28-.22.5-.5.5s-.5-.22-.5-.5c0-1.77.62-3.25 1.79-4.34 1.25-1.18 2.94-1.79 4.85-1.79 1.99 0 3.7.63 4.86 1.82 1.12 1.15 1.66 2.68 1.66 4.71 0 1.38.18 2.65.55 3.52.11.26-.01.55-.26.66-.08.05-.17.08-.25.08z"/>
+              </svg>
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="keypad-btn action-key-btn"
+              (click)="clearPin()"
+              aria-label="Clear PIN"
+            >
+              C
+            </button>
+          }
+
+          <!-- Digit 0 -->
+          <button type="button" class="keypad-btn" (click)="pressDigit('0')">0</button>
+
+          <!-- Backspace Button -->
+          <button
+            type="button"
+            class="keypad-btn action-key-btn"
+            (click)="pressBackspace()"
+            aria-label="Backspace"
+          >
+            <svg viewBox="0 0 24 24" class="backspace-icon-svg">
+              <path d="M22 3H7c-.69 0-1.23.35-1.59.88L0 12l5.41 8.11c.36.53.9.89 1.59.89h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-3 12.59L17.59 17 14 13.41 10.41 17 9 15.59 12.59 12 9 8.41 10.41 7 14 10.59 17.59 7 19 8.41 15.41 12 19 15.59z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      @if (pinStep() === 'auth') {
+        <div class="forgot-pin-wrap">
+          <button type="button" class="forgot-pin-btn" (click)="forgotPin()">
+            {{ t('vault.forgotPin', 'Forgot PIN?') }}
+          </button>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- UNLOCKED STATE: PRIVATE VAULT MEDIA BROWSER           -->
+  <!-- ===================================================== -->
+  @else {
+    <div class="vault-unlocked-screen" (click)="closeMenu()">
+      <!-- Top Navigation App Bar -->
+      <header class="vault-app-bar">
+        <div class="bar-left">
+          <button type="button" class="bar-btn" (click)="goBack()" aria-label="Back">
+            <svg viewBox="0 0 24 24">
+              <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/>
+            </svg>
+          </button>
+          <div class="bar-title-group">
+            <div class="bar-title-row">
+              <span class="vault-badge-icon">🔒</span>
+              <h1 class="bar-heading">{{ t('vault.title', 'Private Vault') }}</h1>
+            </div>
+            <span class="bar-count-sub">{{ videoCount() }} {{ t('vault.hiddenVideos', 'hidden videos') }}</span>
+          </div>
+        </div>
+
+        <div class="bar-right">
+          <button
+            type="button"
+            class="lock-now-btn"
+            (click)="lockVault()"
+            title="Lock Vault Now"
+            aria-label="Lock Vault"
+          >
+            <svg viewBox="0 0 24 24" class="lock-svg">
+              <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+            </svg>
+            <span>{{ t('vault.lock', 'Lock') }}</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Search Bar -->
+      @if (videoCount() > 0) {
+        <div class="vault-search-row">
+          <div class="search-input-box">
+            <svg viewBox="0 0 24 24" class="search-icon">
+              <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
+            </svg>
+            <input
+              type="text"
+              class="search-text-field"
+              [placeholder]="t('vault.searchPlaceholder', 'Search private videos...')"
+              [value]="searchQuery()"
+              (input)="searchQuery.set($any($event.target).value)"
+            />
+            @if (searchQuery()) {
+              <button type="button" class="clear-search-btn" (click)="searchQuery.set('')">✕</button>
+            }
+          </div>
+        </div>
+      }
+
+      <!-- Main Body Container -->
+      <main class="vault-content-body">
+        <!-- Empty State: No Videos Hidden Yet -->
+        @if (videoCount() === 0) {
+          <div class="vault-empty-card">
+            <div class="empty-icon-shield">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/>
+              </svg>
+            </div>
+            <h3 class="empty-title">{{ t('vault.emptyTitle', 'Vault is Empty') }}</h3>
+            <p class="empty-desc">
+              Your hidden videos will stay private here. To hide a video, tap the ⋮ menu on any video in your Library or Folders and select <strong>"Hide Video"</strong>.
+            </p>
+            <button type="button" class="done-btn full-width" (click)="goBack()">
+              {{ t('vault.returnLibrary', 'Return to Library') }}
+            </button>
+          </div>
+        }
+
+        <!-- Empty State: Search Has No Results -->
+        @else if (filteredVideos().length === 0) {
+          <div class="vault-empty-card">
+            <div class="empty-search-icon">🔍</div>
+            <h3 class="empty-title">{{ t('vault.noMatches', 'No Matching Videos') }}</h3>
+            <p class="empty-desc">No private videos match "{{ searchQuery() }}".</p>
+            <button type="button" class="done-btn" (click)="searchQuery.set('')">
+              {{ t('vault.clearSearch', 'Clear Search') }}
+            </button>
+          </div>
+        }
+
+        <!-- Populated Video List -->
+        @else {
+          <div class="vault-videos-list">
+            @for (video of filteredVideos(); track video.id) {
+              <div class="vault-video-item" [class.is-transferring]="vaultService.isTransferring(video.id)" (click)="playVideo(video)">
+                <!-- Video Thumbnail Box -->
+                <div class="video-thumb-container">
+                  @if (video.thumbnail) {
+                    <img [src]="video.thumbnail" alt="" class="video-thumbnail-img" loading="lazy" />
+                  } @else {
+                    <div class="video-thumbnail-placeholder">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/>
+                      </svg>
+                    </div>
+                  }
+                  @if (video.duration) {
+                    <span class="duration-stamp">{{ formatDuration(video.duration) }}</span>
+                  }
+                </div>
+
+                <!-- Video Metadata Column -->
+                <div class="video-info-column">
+                  <h4 class="video-title-heading" [title]="video.title">{{ video.title }}</h4>
+
+                  <div class="video-meta-pills-row">
+                    <span class="meta-pill">{{ formatSize(video.size) }}</span>
+                    @if (video.duration) {
+                      <span class="meta-pill">{{ formatDuration(video.duration) }}</span>
+                    }
+                    <span class="meta-pill">{{ video.mimeType.replace('video/', '').toUpperCase() }}</span>
+                  </div>
+
+                  <!-- Quick Action Buttons: Primary Play & Unhide + 3-Dot Overflow Menu -->
+                  <div class="video-actions-toolbar" (click)="$event.stopPropagation()">
+                    <button
+                      type="button"
+                      class="action-btn play-action"
+                      [disabled]="vaultService.isTransferring(video.id)"
+                      (click)="playVideo(video)"
+                      title="Play in Vidora Player"
+                    >
+                      <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                      <span>{{ t('vault.play', 'Play') }}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      class="action-btn unhide-action"
+                      [disabled]="vaultService.isTransferring(video.id)"
+                      (click)="openUnhideModal(video)"
+                      title="Unhide Video"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M5 12h14M12 5l7 7-7 7"/>
+                      </svg>
+                      <span>{{ t('vault.unhide', 'Unhide') }}</span>
+                    </button>
+
+                    <!-- 3-Dot Overflow Button -->
+                    <div class="vault-overflow-wrapper">
+                      <button
+                        type="button"
+                        class="action-btn overflow-btn"
+                        [disabled]="vaultService.isTransferring(video.id)"
+                        (click)="toggleMenu(video.id, $event)"
+                        title="More Options"
+                        aria-label="More Options"
+                      >
+                        <svg viewBox="0 0 24 24">
+                          <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+                        </svg>
+                      </button>
+
+                      <!-- Dropdown Menu Popup -->
+                      @if (activeMenuVideoId() === video.id) {
+                        <div class="vault-dropdown-menu" (click)="$event.stopPropagation()">
+                          <button
+                            type="button"
+                            class="menu-item-btn"
+                            (click)="openMenuDetails(video, $event)"
+                          >
+                            <svg viewBox="0 0 24 24" class="menu-svg info-svg">
+                              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
+                            </svg>
+                            <span>{{ t('vault.videoInfo', 'Video Info') }}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            class="menu-item-btn danger-item"
+                            (click)="openMenuDelete(video, $event)"
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="menu-svg delete-svg">
+                              <polyline points="3 6 5 6 21 6"></polyline>
+                              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                            </svg>
+                            <span>{{ t('vault.deletePermanently', 'Delete Permanently') }}</span>
+                          </button>
+                        </div>
+                      }
+                    </div>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </main>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- MODAL: UNHIDE CONFIRMATION                            -->
+  <!-- ===================================================== -->
+  @if (activeUnhideVideo(); as video) {
+    <div class="vault-modal-backdrop" (click)="closeUnhideModal()">
+      <div class="vault-dialog-card" (click)="$event.stopPropagation()">
+        <div class="dialog-card-header">
+          <div class="dialog-icon-bubble blue-bubble">🔓</div>
+          <div class="dialog-header-text">
+            <h3 class="dialog-card-title">{{ t('vault.unhideTitle', 'Unhide Video?') }}</h3>
+            <p class="dialog-card-sub">{{ t('vault.unhideDesc', 'Restore back to public storage') }}</p>
+          </div>
+          <button type="button" class="dialog-close-btn" (click)="closeUnhideModal()">✕</button>
+        </div>
+
+        <div class="dialog-card-body">
+          <p class="dialog-desc-p">
+            <strong>"{{ video.title }}"</strong> will be restored to its original location (<strong>{{ video.originalFolderName }}</strong>) and will become visible again in Vidora Library and Gallery apps.
+          </p>
+        </div>
+
+        <div class="dialog-card-actions">
+          <button type="button" class="secondary-btn" (click)="closeUnhideModal()" [disabled]="isProcessing()">
+            {{ t('common.cancel', 'Cancel') }}
+          </button>
+          <button type="button" class="primary-confirm-btn" (click)="confirmUnhide()" [disabled]="isProcessing()">
+            @if (isProcessing()) {
+              @if (vaultService.unhideProgress(); as prog) {
+                Restoring video… {{ prog.percentage }}%
+              } @else {
+                Restoring video…
+              }
+            } @else {
+              {{ t('vault.unhide', 'Unhide Video') }}
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- MODAL: DELETE PERMANENTLY CONFIRMATION                -->
+  <!-- ===================================================== -->
+  @if (activeDeleteVideo(); as video) {
+    <div class="vault-modal-backdrop" (click)="closeDeleteModal()">
+      <div class="vault-dialog-card danger-card" (click)="$event.stopPropagation()">
+        <div class="dialog-card-header">
+          <div class="dialog-icon-bubble red-bubble">⚠️</div>
+          <div class="dialog-header-text">
+            <h3 class="dialog-card-title">{{ t('recycleBin.permDeleteTitle', 'Delete Permanently?') }}</h3>
+            <p class="dialog-card-sub">{{ t('library.permDeleteDesc', 'Irreversible file deletion') }}</p>
+          </div>
+          <button type="button" class="dialog-close-btn" (click)="closeDeleteModal()">✕</button>
+        </div>
+
+        <div class="dialog-card-body">
+          <div class="danger-warning-banner">
+            <p>
+              This video will be permanently deleted from your device storage and <strong>cannot be recovered</strong>.
+            </p>
+          </div>
+          <div class="delete-target-preview">
+            <span class="file-name-tag">{{ video.title }}</span>
+            <span class="file-size-tag">{{ formatSize(video.size) }}</span>
+          </div>
+        </div>
+
+        <div class="dialog-card-actions">
+          <button type="button" class="secondary-btn" (click)="closeDeleteModal()" [disabled]="isProcessing()">
+            {{ t('common.cancel', 'Cancel') }}
+          </button>
+          <button type="button" class="danger-delete-btn" (click)="confirmDelete()" [disabled]="isProcessing()">
+            @if (isProcessing()) { Deleting... } @else { {{ t('vault.deletePermanently', 'Delete Permanently') }} }
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- MODAL: TECHNICAL VIDEO DETAILS                        -->
+  <!-- ===================================================== -->
+  @if (activeDetailVideo(); as video) {
+    <div class="vault-modal-backdrop" (click)="closeDetailModal()">
+      <div class="vault-dialog-card" (click)="$event.stopPropagation()">
+        <div class="dialog-card-header">
+          <div class="dialog-icon-bubble purple-bubble">ℹ️</div>
+          <div class="dialog-header-text">
+            <h3 class="dialog-card-title">{{ t('library.fileDetails', 'Video Details') }}</h3>
+            <p class="dialog-card-sub">Private vault metadata</p>
+          </div>
+          <button type="button" class="dialog-close-btn" (click)="closeDetailModal()">✕</button>
+        </div>
+
+        <div class="dialog-card-body">
+          <div class="detail-row">
+            <span class="detail-label">{{ t('sort.titleField', 'Title') }}</span>
+            <span class="detail-val">{{ video.title }}</span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">{{ t('sort.size', 'Size') }}</span>
+            <span class="detail-val">{{ formatSize(video.size) }}</span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">{{ t('sort.duration', 'Duration') }}</span>
+            <span class="detail-val">{{ formatDuration(video.duration) }}</span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">{{ t('library.format', 'Format') }}</span>
+            <span class="detail-val">{{ video.mimeType }}</span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">{{ t('library.folderCategory', 'Original Folder') }}</span>
+            <span class="detail-val">{{ video.originalFolderName }}</span>
+          </div>
+          <div class="detail-row">
+            <span class="detail-label">Hidden At</span>
+            <span class="detail-val">{{ formatDate(video.hiddenAt) }}</span>
+          </div>
+          <div class="detail-row path-row">
+            <span class="detail-label">Vault Storage</span>
+            <span class="detail-val code-path">{{ video.vaultPath }}</span>
+          </div>
+        </div>
+
+        <div class="dialog-card-actions">
+          <button type="button" class="secondary-btn" (click)="closeDetailModal()">{{ t('common.close', 'Close') }}</button>
+          <button type="button" class="primary-confirm-btn" (click)="closeDetailModal(); playVideo(video)">▶ {{ t('library.playVideo', 'Play Video') }}</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Forgot PIN / Recovery Modal -->
+  @if (recoveryModalActive()) {
+    <div class="vault-modal-backdrop" (click)="closeRecoveryModal()">
+      <div class="vault-dialog-card" (click)="$event.stopPropagation()">
+        <div class="dialog-card-header">
+          <div class="dialog-icon-shield">
+            <svg viewBox="0 0 24 24" style="width: 24px; height: 24px; fill: #8b5cf6;">
+              <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/>
+            </svg>
+          </div>
+          <div class="dialog-card-title-group">
+            <h3 class="dialog-card-title">{{ t('vault.forgotPin', 'Forgot Vault PIN') }}</h3>
+            <p class="dialog-card-sub">Secure Encryption Policy</p>
+          </div>
+          <button type="button" class="close-x-btn" (click)="closeRecoveryModal()">✕</button>
+        </div>
+
+        <div class="dialog-card-body">
+          <p style="font-size: 0.9rem; line-height: 1.5; opacity: 0.85; margin: 0 0 12px 0;">
+            Vidora Player uses local encryption to safeguard your private vault. For maximum privacy and security, no master passwords, backdoors, or bypass keys exist.
+          </p>
+          @if (biometricAvailable()) {
+            <p style="font-size: 0.88rem; line-height: 1.5; color: #a78bfa; margin: 0;">
+              Tip: You can enable Biometric Vault Unlock in Settings &gt; Privacy when unlocked to easily reset your PIN anytime using your fingerprint.
+            </p>
+          } @else {
+            <p style="font-size: 0.88rem; line-height: 1.5; opacity: 0.75; margin: 0;">
+              Please recall your 6-digit PIN to access your vault files.
+            </p>
+          }
+        </div>
+
+        <div class="dialog-card-actions">
+          <button type="button" class="primary-confirm-btn" (click)="closeRecoveryModal()">
+            {{ t('common.ok', 'Understood') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Toast Message Overlay -->
+  @if (toastMessage(); as msg) {
+    <div class="vault-toast-bubble" role="status">
+      {{ msg }}
+    </div>
+  }
+
+</div>

@@ -1,1 +1,84 @@
 <router-outlet />
+ 
+@if (vaultService.activeTransfer(); as transfer) {
+  <div class="vault-transfer-overlay-backdrop">
+    <div class="vault-transfer-card" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <!-- Header Row -->
+      <div class="transfer-card-header">
+        <div class="transfer-icon-bubble" [class.unhide-bubble]="transfer.type === 'unhide'">
+          @if (transfer.type === 'hide') {
+            <vidora-icon name="lock"></vidora-icon>
+          } @else {
+            <vidora-icon name="lock_open"></vidora-icon>
+          }
+        </div>
+        <div class="transfer-header-text">
+          <h3 class="transfer-title">
+            {{ transfer.type === 'hide' ? 'Hiding video' : 'Restoring video' }}
+          </h3>
+          <p class="transfer-subtitle">
+            {{ transfer.type === 'hide' ? 'Moving your video to Private Vault' : 'Moving video back to your library' }}
+          </p>
+        </div>
+      </div>
+
+      <!-- Graceful video title preview -->
+      @if (transfer.title) {
+        <div class="transfer-filename-preview" [title]="transfer.title">
+          {{ transfer.title }}
+        </div>
+      }
+
+      <!-- Progress Section -->
+      <div class="transfer-progress-section">
+        <!-- Modern Progress Bar (8-10px Pill) -->
+        <div
+          class="transfer-progress-track"
+          [class.indeterminate]="(transfer.transferMethod !== 'FILE_CHANNEL' || transfer.bytesTransferred <= 0) && !transfer.isFinalizing"
+        >
+          <div
+            class="transfer-progress-fill"
+            [style.width.%]="transfer.isFinalizing ? 100 : (transfer.transferMethod === 'FILE_CHANNEL' ? transfer.percentage : 0)"
+            [class.finalizing]="transfer.isFinalizing"
+          ></div>
+        </div>
+
+        <!-- Metrics Row: bytes on left, percent on right -->
+        <div class="transfer-progress-meta-row">
+          <span class="transfer-bytes-label">
+            @if (transfer.isFinalizing) {
+              Finalizing…
+            } @else if (transfer.transferMethod === 'FILE_CHANNEL' && transfer.bytesTransferred > 0 && transfer.totalBytes > 0) {
+              {{ formatTransferSize(transfer.bytesTransferred) }} of {{ formatTransferSize(transfer.totalBytes) }}
+            } @else {
+              Moving video…
+            }
+          </span>
+          @if (!transfer.isFinalizing && transfer.transferMethod === 'FILE_CHANNEL' && transfer.bytesTransferred > 0) {
+            <span class="transfer-percent-label">{{ transfer.percentage }}%</span>
+          }
+        </div>
+      </div>
+
+      <!-- Status Footer -->
+      <div class="transfer-status-footer">
+        @if (transfer.isFinalizing) {
+          <span class="status-badge finalizing">
+            <span class="status-spinner-dot green"></span>
+            Finalizing…
+          </span>
+        } @else if (transfer.transferMethod === 'FILE_CHANNEL' && transfer.bytesTransferred > 0) {
+          <span class="status-badge transferring">
+            <span class="status-spinner-dot blue"></span>
+            Transferring data…
+          </span>
+        } @else {
+          <span class="status-badge moving">
+            <span class="status-spinner-dot purple"></span>
+            Moving video…
+          </span>
+        }
+      </div>
+    </div>
+  </div>
+}

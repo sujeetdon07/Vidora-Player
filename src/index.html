@@ -7,21 +7,64 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#070913" id="meta-theme-color">
   <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    (function() {
+      try {
+        var stored = localStorage.getItem('vidora_app_theme_v2') || localStorage.getItem('chaupal_app_theme_v2');
+        var mode = 'adaptive';
+        if (stored) {
+          var parsed = JSON.parse(stored);
+          if (parsed.mode) mode = parsed.mode;
+        }
+        var isDark = mode === 'dark' || (mode === 'adaptive' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (isDark) {
+          document.documentElement.classList.add('theme-dark');
+          document.documentElement.classList.remove('theme-light');
+        } else {
+          document.documentElement.classList.add('theme-light');
+          document.documentElement.classList.remove('theme-dark');
+        }
+      } catch(e) {}
+    })();
+  </script>
   <style>
+
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       height: 100%;
-      background-color: #070913 !important;
-      background: #070913 !important;
+      background: var(--bg-dark, #0b0c14);
+      color: var(--text-primary, #f9fafb);
       -webkit-tap-highlight-color: transparent;
       user-select: none;
       -webkit-user-select: none;
+    }
+
+    html.theme-light, body.theme-light {
+      background: #f8f9fe;
+      color: #0f172a;
+    }
+
+    html.theme-dark, body.theme-dark {
+      background: #0b0c14;
+      color: #f9fafb;
+    }
+
+    html.in-player,
+    body.in-player,
+    html:has(app-player),
+    body:has(app-player) {
+      background: transparent !important;
+      background-color: transparent !important;
     }
   </style>
 </head>
 <body>
   <app-root></app-root>
 </body>
+
 </html>

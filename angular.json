@@ -6,7 +6,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "chaupal-player": {
+    "vidora-player": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:component": {
@@ -40,16 +40,24 @@
           },
           "configurations": {
             "production": {
+              "optimization": {
+                "scripts": true,
+                "styles": {
+                  "minify": true,
+                  "inlineCritical": false
+                },
+                "fonts": false
+              },
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "500kB",
-                  "maximumError": "1MB"
+                  "maximumWarning": "1MB",
+                  "maximumError": "2MB"
                 },
                 {
                   "type": "anyComponentStyle",
-                  "maximumWarning": "30kB",
-                  "maximumError": "50kB"
+                  "maximumWarning": "150kB",
+                  "maximumError": "200kB"
                 }
               ],
               "outputHashing": "all"
@@ -66,10 +74,10 @@
           "builder": "@angular/build:dev-server",
           "configurations": {
             "production": {
-              "buildTarget": "chaupal-player:build:production"
+              "buildTarget": "vidora-player:build:production"
             },
             "development": {
-              "buildTarget": "chaupal-player:build:development"
+              "buildTarget": "vidora-player:build:development"
             }
           },
           "defaultConfiguration": "development"

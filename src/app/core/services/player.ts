@@ -12,21 +12,87 @@ import {
 import { Subject } from 'rxjs';
 import { MediaInfo, AudioTrackInfo, SubtitleTrackInfo, Video } from '../models/video';
 
+export interface EqualizerBand {
+  index: number;
+  centerFreq: number; // Hz
+  level: number;
+}
+
+export interface EqualizerInfo {
+  supported: boolean;
+  enabled: boolean;
+  currentPreset: number;
+  presets: string[];
+  numBands?: number;
+  minBandLevel?: number;
+  maxBandLevel?: number;
+  bands: EqualizerBand[];
+  bassBoost: number;
+}
+
+export interface SmartMuxAudioCandidate {
+  uri: string;
+  filePath: string;
+  displayName: string;
+  duration: number;
+  size: number;
+  mimeType: string;
+  confidence: number;
+  sampleRate: number;
+  channels: number;
+  codec: string;
+  matchReason?: string;
+}
+
+export interface SmartMuxEvent {
+  state:
+    | 'NOT_REQUIRED'
+    | 'CHECKING'
+    | 'VIDEO_ONLY_DETECTED'
+    | 'SEARCHING_AUDIO'
+    | 'AUDIO_FOUND'
+    | 'MATCH_CONFIRMED'
+    | 'PLAYING_PAIRED'
+    | 'NO_AUDIO_FOUND'
+    | 'LOW_CONFIDENCE'
+    | 'FAILED';
+  message?: string;
+  audio?: SmartMuxAudioCandidate;
+}
+
+export interface SmartMuxStatus {
+  state: string;
+  isPaired: boolean;
+  pairedAudio?: SmartMuxAudioCandidate;
+  pendingAudio?: SmartMuxAudioCandidate;
+}
+
 interface Media3PlayerPlugin {
-  load(options: { uri: string }): Promise<{ uri: string; loaded?: boolean }>;
+  load(options: {
+    uri: string;
+    filePath?: string;
+    folderPath?: string;
+    title?: string;
+    duration?: number;
+    size?: number;
+    decoderMode?: string;
+  }): Promise<{ uri: string; loaded?: boolean }>;
   attachView(options: { x: number; y: number; width: number; height: number }): Promise<void>;
   updateViewBounds(options: { x: number; y: number; width: number; height: number }): Promise<void>;
   detachView(): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   stop(): Promise<void>;
-  seek(options: { position: number }): Promise<void>;
+  seek(options: { position: number; seekId?: number }): Promise<{ seekId?: number; targetPosition?: number }>;
   setVolume(options: { volume: number }): Promise<void>;
   setLoop(options: { enabled: boolean }): Promise<void>;
   setPlaybackRate(options: { rate: number }): Promise<void>;
   setResizeMode(options: { mode: string }): Promise<void>;
   toggleFullscreen(): Promise<{ fullscreen: boolean }>;
-  togglePictureInPicture(): Promise<{ pip: boolean }>;
+  togglePictureInPicture(): Promise<{ pip: boolean; success?: boolean }>;
+  enterPictureInPicture(): Promise<{ pip: boolean; success?: boolean }>;
+  isPictureInPictureSupported(): Promise<{ supported: boolean }>;
+  isInPictureInPictureMode(): Promise<{ pip: boolean }>;
   getState(): Promise<{
     initialized: boolean;
     position: number;
@@ -40,15 +106,40 @@ interface Media3PlayerPlugin {
   }>;
   getMediaInfo(): Promise<MediaInfo>;
   addListener(eventName: 'state', listenerFunc: (data: any) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: 'playbackSeekStarted', listenerFunc: (data: { seekId: number; targetPosition: number }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: 'playbackSeekCompleted', listenerFunc: (data: { seekId: number; position: number; duration: number }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: 'playbackStateChanged', listenerFunc: (data: { playbackState: number; stateName: string; isPlaying: boolean; position: number; duration: number }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: 'playbackRecovering', listenerFunc: (data: { attempt: number; maxAttempts: number; decoderMode: string }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'error', listenerFunc: (data: any) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'ended', listenerFunc: () => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'fullscreen', listenerFunc: (data: any) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'pip', listenerFunc: (data: any) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: 'pipAction', listenerFunc: (data: { action: 'previous' | 'next' }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'mediaInfoChanged', listenerFunc: (data: MediaInfo) => void): Promise<{ remove: () => Promise<void> }>;
   getAudioTracks(): Promise<{ tracks: AudioTrackInfo[] }>;
   selectAudioTrack(options: { groupIndex: number; trackIndex: number }): Promise<void>;
   getSubtitleTracks(): Promise<{ tracks: SubtitleTrackInfo[] }>;
   selectSubtitleTrack(options: { groupIndex?: number; trackIndex?: number; disable?: boolean }): Promise<void>;
+  setVideoScale(options: { scale: number }): Promise<void>;
+  captureScreenshot(): Promise<{ success: boolean; path?: string }>;
+  setDecoderMode(options: { mode: string }): Promise<{ mode: string; success?: boolean }>;
+  getEqualizer(): Promise<EqualizerInfo>;
+  setEqualizerEnabled(options: { enabled: boolean }): Promise<void>;
+  setEqualizerPreset(options: { preset: number }): Promise<void>;
+  setEqualizerBand(options: { band: number; level: number }): Promise<void>;
+  setBassBoost(options: { strength: number }): Promise<void>;
+  setOrientation(options: { orientation: string }): Promise<void>;
+  setSystemBarsVisible(options: { visible: boolean }): Promise<void>;
+  setScreenBrightness(options: { brightness: number }): Promise<void>;
+  resetScreenBrightness(): Promise<void>;
+  getSystemMediaVolume(): Promise<{ currentVolume: number; maxVolume: number; percentage: number }>;
+  setSystemMediaVolume(options: { volume?: number; percentage?: number }): Promise<{ currentVolume: number; maxVolume: number; percentage: number }>;
+  addListener(eventName: 'systemVolumeChanged', listenerFunc: (data: any) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: 'playbackRenderedFirstFrame', listenerFunc: (data: { position: number; duration: number }) => void): Promise<{ remove: () => Promise<void> }>;
+  getSmartMuxStatus(): Promise<SmartMuxStatus>;
+  confirmSmartMux(): Promise<SmartMuxStatus>;
+  playSilently(): Promise<void>;
+  addListener(eventName: 'smartMuxStatusChanged', listenerFunc: (data: SmartMuxEvent) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 const Media3Player = registerPlugin<Media3PlayerPlugin>('Media3Player');
@@ -63,12 +154,35 @@ export class PlayerService {
 
   readonly videoEnded$ = new Subject<void>();
 
+  private seekIdCounter = 0;
+  private activeSeekId: number | null = null;
+
   private media3StateListener: { remove: () => Promise<void> } | null = null;
+  private media3SeekStartedListener: { remove: () => Promise<void> } | null = null;
+  private media3SeekCompletedListener: { remove: () => Promise<void> } | null = null;
+  private media3StateChangedListener: { remove: () => Promise<void> } | null = null;
+  private media3RecoveringListener: { remove: () => Promise<void> } | null = null;
   private media3ErrorListener: { remove: () => Promise<void> } | null = null;
   private media3EndedListener: { remove: () => Promise<void> } | null = null;
   private media3FullscreenListener: { remove: () => Promise<void> } | null = null;
   private media3PipListener: { remove: () => Promise<void> } | null = null;
+  private media3PipActionListener: { remove: () => Promise<void> } | null = null;
   private media3InfoListener: { remove: () => Promise<void> } | null = null;
+  private media3SystemVolumeListener: { remove: () => Promise<void> } | null = null;
+  private media3SmartMuxListener: { remove: () => Promise<void> } | null = null;
+  private media3RenderedFirstFrameListener: { remove: () => Promise<void> } | null = null;
+
+  readonly smartMuxStatus = signal<SmartMuxEvent | null>(null);
+
+  readonly pipAction$ = new Subject<'previous' | 'next'>();
+  readonly decoderRecovered$ = new Subject<string>();
+  readonly playerError$ = new Subject<any>();
+
+  readonly isDecoderSwitching = signal(false);
+  private decoderSwitchTargetTime = 0;
+  isVolumeGestureActive = false;
+
+  systemVolumeFraction = 1.0;
 
   private resizeObserver: ResizeObserver | null = null;
   private media3Loaded = false;
@@ -80,14 +194,28 @@ export class PlayerService {
   readonly playbackRate = signal(1);
 
   readonly isPlaying = signal(false);
+  readonly isBuffering = signal(false);
   readonly currentTime = signal(0);
   readonly duration = signal(0);
   readonly volume = signal(1);
   readonly isMuted = signal(false);
+  readonly isSeeking = signal(false);
 
+  readonly currentDecoderMode = signal<'HW' | 'HW+' | 'SW'>('HW');
   readonly mediaInfo = signal<MediaInfo | null>(null);
 
+  private swCanvas: HTMLCanvasElement | null = null;
+  private swFrameCallbackId: number | null = null;
+  private audioCtx: AudioContext | null = null;
+  private audioSourceNode: MediaElementAudioSourceNode | null = null;
+  private compressorNode: DynamicsCompressorNode | null = null;
+  private boosterGainNode: GainNode | null = null;
+
   constructor(private readonly zone: NgZone) {}
+
+  private loadStoredDecoderMode(): 'HW' | 'HW+' | 'SW' {
+    return 'HW';
+  }
 
   // =========================================================
   // CONNECT
@@ -165,6 +293,9 @@ export class PlayerService {
 
     this.videoEl.addEventListener('ended', () => {
       this.isPlaying.set(false);
+      if (this.duration() > 0) {
+        this.currentTime.set(this.duration());
+      }
       this.zone.run(() => {
         this.videoEnded$.next();
       });
@@ -172,10 +303,23 @@ export class PlayerService {
 
     this.videoEl.addEventListener('error', (e) => {
       console.error('PlayerService: HTML5 Video Error:', e);
+      this.zone.run(() => {
+        this.playerError$.next(e);
+      });
+      if (this.currentDecoderMode() !== 'SW') {
+        console.warn('PlayerService: Video unplayable with HW, auto-selecting SW decoder and starting playback');
+        void this.setDecoderMode('SW').then(() => {
+          this.decoderRecovered$.next('SW');
+          if (this.videoEl) {
+            void this.videoEl.play().catch(() => {});
+          }
+        });
+      }
     });
 
     this.container.appendChild(this.videoEl);
     this.media3Loaded = true;
+    this.applyWebDecoderMode(this.currentDecoderMode());
   }
 
   // =========================================================
@@ -183,7 +327,7 @@ export class PlayerService {
   // =========================================================
 
   private async attachNativePlayerView(): Promise<void> {
-    if (!this.container) return;
+    if (!this.container || this.pictureInPicture()) return;
 
     const bounds = this.getContainerBounds();
     if (bounds.width <= 0 || bounds.height <= 0) return;
@@ -202,7 +346,7 @@ export class PlayerService {
   }
 
   private async updateNativePlayerViewBounds(): Promise<void> {
-    if (!this.container || this.isWeb) return;
+    if (!this.container || this.isWeb || this.pictureInPicture()) return;
 
     const bounds = this.getContainerBounds();
     if (bounds.width <= 0 || bounds.height <= 0) return;
@@ -243,7 +387,9 @@ export class PlayerService {
     if (!this.container || typeof ResizeObserver === 'undefined') return;
 
     this.resizeObserver = new ResizeObserver(() => {
-      void this.updateNativePlayerViewBounds();
+      if (!this.pictureInPicture()) {
+        void this.updateNativePlayerViewBounds();
+      }
     });
     this.resizeObserver.observe(this.container);
 
@@ -261,7 +407,9 @@ export class PlayerService {
   }
 
   private readonly handleWindowResize = (): void => {
-    void this.updateNativePlayerViewBounds();
+    if (!this.pictureInPicture()) {
+      void this.updateNativePlayerViewBounds();
+    }
   };
 
   // =========================================================
@@ -273,8 +421,20 @@ export class PlayerService {
 
     this.media3StateListener = await Media3Player.addListener('state', (state) => {
       this.zone.run(() => {
-        this.currentTime.set(Math.max(0, state.position / 1000));
-        this.duration.set(Math.max(0, state.duration / 1000));
+        const incomingPos = Math.max(0, state.position / 1000);
+        if (this.isDecoderSwitching()) {
+          // Guard against spurious 0-position events while switching decoders
+          if (incomingPos >= this.decoderSwitchTargetTime - 0.75) {
+            this.currentTime.set(incomingPos);
+          }
+        } else if (!this.isSeeking()) {
+          this.currentTime.set(incomingPos);
+        }
+
+        const incomingDur = Math.max(0, state.duration / 1000);
+        if (incomingDur > 0 || !this.isDecoderSwitching()) {
+          this.duration.set(incomingDur);
+        }
         this.isPlaying.set(state.isPlaying);
 
         if (typeof state.volume === 'number') {
@@ -289,13 +449,89 @@ export class PlayerService {
       });
     });
 
+    this.media3SeekStartedListener = await Media3Player.addListener('playbackSeekStarted', (data) => {
+      this.zone.run(() => {
+        this.isSeeking.set(true);
+      });
+    });
+
+    this.media3SeekCompletedListener = await Media3Player.addListener('playbackSeekCompleted', (data) => {
+      this.zone.run(() => {
+        if (this.activeSeekId === null || data.seekId >= this.activeSeekId) {
+          this.isSeeking.set(false);
+          this.activeSeekId = null;
+          if (typeof data.position === 'number') {
+            this.currentTime.set(data.position);
+          }
+          if (typeof data.duration === 'number' && data.duration > 0) {
+            this.duration.set(data.duration);
+          }
+        }
+      });
+    });
+
+    this.media3StateChangedListener = await Media3Player.addListener('playbackStateChanged', (data) => {
+      this.zone.run(() => {
+        this.isBuffering.set(data.playbackState === 2); // Player.STATE_BUFFERING
+        if (typeof data.position === 'number') {
+          if (this.isDecoderSwitching()) {
+            if (data.position >= this.decoderSwitchTargetTime - 0.75) {
+              this.currentTime.set(data.position);
+            }
+          } else if (!this.isSeeking()) {
+            this.currentTime.set(data.position);
+          }
+        }
+        if (typeof data.duration === 'number') {
+          if (data.duration > 0 || !this.isDecoderSwitching()) {
+            this.duration.set(data.duration);
+          }
+        }
+        if (typeof data.isPlaying === 'boolean') {
+          this.isPlaying.set(data.isPlaying);
+        }
+      });
+    });
+
+    try {
+      this.media3RenderedFirstFrameListener = await Media3Player.addListener('playbackRenderedFirstFrame', (data) => {
+        this.zone.run(() => {
+          this.isDecoderSwitching.set(false);
+          if (typeof data.position === 'number' && data.position > 0) {
+            this.currentTime.set(data.position);
+          }
+          if (typeof data.duration === 'number' && data.duration > 0) {
+            this.duration.set(data.duration);
+          }
+        });
+      });
+    } catch (e) {
+      console.warn('PlayerService: playbackRenderedFirstFrame listener note:', e);
+    }
+
+    this.media3RecoveringListener = await Media3Player.addListener('playbackRecovering', (data) => {
+      this.zone.run(() => {
+        console.warn(`PlayerService: Native playback recovering attempt ${data.attempt}/${data.maxAttempts} (decoder: ${data.decoderMode})`);
+        if (data.decoderMode === 'HW' || data.decoderMode === 'HW+' || data.decoderMode === 'SW') {
+          this.currentDecoderMode.set(data.decoderMode);
+          this.decoderRecovered$.next(data.decoderMode);
+        }
+      });
+    });
+
     this.media3ErrorListener = await Media3Player.addListener('error', (error) => {
       console.error('PlayerService: Native Media3 error:', error);
+      this.zone.run(() => {
+        this.playerError$.next(error);
+      });
     });
 
     this.media3EndedListener = await Media3Player.addListener('ended', () => {
       this.zone.run(() => {
         this.isPlaying.set(false);
+        if (this.duration() > 0) {
+          this.currentTime.set(this.duration());
+        }
         this.videoEnded$.next();
       });
     });
@@ -308,15 +544,67 @@ export class PlayerService {
 
     this.media3PipListener = await Media3Player.addListener('pip', (state) => {
       this.zone.run(() => {
-        this.pictureInPicture.set(state.pip);
+        const wasInPip = this.pictureInPicture();
+        const isInPip = !!state.pip;
+        this.pictureInPicture.set(isInPip);
+
+        if (wasInPip && !isInPip) {
+          // Exited PiP: schedule ONE controlled bounds synchronization
+          setTimeout(() => {
+            void this.updateNativePlayerViewBounds();
+          }, 150);
+        }
       });
     });
+
+    try {
+      this.media3PipActionListener = await Media3Player.addListener('pipAction', (data: { action: 'previous' | 'next' }) => {
+        this.zone.run(() => {
+          if (data && (data.action === 'previous' || data.action === 'next')) {
+            this.pipAction$.next(data.action);
+          }
+        });
+      });
+    } catch (e) {
+      console.warn('PlayerService: pipAction listener setup failed:', e);
+    }
 
     this.media3InfoListener = await Media3Player.addListener('mediaInfoChanged', (info: MediaInfo) => {
       this.zone.run(() => {
         this.mediaInfo.set(info);
+        if (info.decoderMode === 'HW' || info.decoderMode === 'HW+' || info.decoderMode === 'SW') {
+          this.currentDecoderMode.set(info.decoderMode);
+        }
       });
     });
+
+    try {
+      this.media3SystemVolumeListener = await Media3Player.addListener('systemVolumeChanged', (data: any) => {
+        this.zone.run(() => {
+          if (this.isVolumeGestureActive) return; // Prevent quantized discrete volume updates from fighting active smooth touch drag
+          if (data && typeof data.percentage === 'number') {
+            const frac = data.percentage / 100;
+            this.systemVolumeFraction = frac;
+            this.volume.set(frac);
+            this.isMuted.set(data.currentVolume === 0);
+          }
+        });
+      });
+      // Initial fetch of system volume
+      void this.getSystemMediaVolume();
+    } catch (e) {
+      console.warn('PlayerService: systemVolumeChanged listener setup failed:', e);
+    }
+
+    try {
+      this.media3SmartMuxListener = await Media3Player.addListener('smartMuxStatusChanged', (event: SmartMuxEvent) => {
+        this.zone.run(() => {
+          this.smartMuxStatus.set(event);
+        });
+      });
+    } catch (e) {
+      console.warn('PlayerService: smartMuxStatusChanged listener setup failed:', e);
+    }
   }
 
   // =========================================================
@@ -325,6 +613,22 @@ export class PlayerService {
 
   async disconnect(): Promise<void> {
     this.stopResizeObserver();
+    this.stopSoftwareCanvasLoop();
+
+    if (this.swCanvas) {
+      this.swCanvas.remove();
+      this.swCanvas = null;
+    }
+
+    if (this.audioCtx) {
+      try {
+        void this.audioCtx.close();
+      } catch {}
+      this.audioCtx = null;
+      this.audioSourceNode = null;
+      this.compressorNode = null;
+      this.boosterGainNode = null;
+    }
 
     if (this.videoEl) {
       this.videoEl.pause();
@@ -348,23 +652,42 @@ export class PlayerService {
 
       const listeners = [
         this.media3StateListener,
+        this.media3SeekStartedListener,
+        this.media3SeekCompletedListener,
+        this.media3StateChangedListener,
+        this.media3RecoveringListener,
         this.media3ErrorListener,
         this.media3EndedListener,
         this.media3FullscreenListener,
         this.media3PipListener,
+        this.media3PipActionListener,
         this.media3InfoListener,
+        this.media3SystemVolumeListener,
+        this.media3SmartMuxListener,
+        this.media3RenderedFirstFrameListener,
       ];
       for (const listener of listeners) {
         if (listener) {
-          await listener.remove();
+          try {
+            await listener.remove();
+          } catch {}
         }
       }
       this.media3StateListener = null;
+      this.media3SeekStartedListener = null;
+      this.media3SeekCompletedListener = null;
+      this.media3StateChangedListener = null;
+      this.media3RecoveringListener = null;
       this.media3ErrorListener = null;
       this.media3EndedListener = null;
       this.media3FullscreenListener = null;
       this.media3PipListener = null;
+      this.media3PipActionListener = null;
       this.media3InfoListener = null;
+      this.media3SystemVolumeListener = null;
+      this.media3SmartMuxListener = null;
+      this.media3RenderedFirstFrameListener = null;
+      this.smartMuxStatus.set(null);
     }
 
     this.container = null;
@@ -394,18 +717,28 @@ export class PlayerService {
     this.currentTime.set(0);
     this.duration.set(0);
     this.mediaInfo.set(null);
+    this.currentDecoderMode.set('HW');
 
     if (this.videoEl) {
       this.videoEl.src = src;
       this.videoEl.load();
       this.media3Loaded = true;
+      this.applyWebDecoderMode(this.currentDecoderMode());
       this.generateWebMediaInfo();
       if (autoplay) {
         await this.play();
       }
     } else {
       try {
-        const result = await Media3Player.load({ uri: src });
+        const result = await Media3Player.load({
+          uri: src,
+          filePath: videoModel?.filePath,
+          folderPath: videoModel?.folderPath,
+          title: videoModel?.title,
+          duration: videoModel?.duration,
+          size: videoModel?.size,
+          decoderMode: this.currentDecoderMode(),
+        });
         this.media3Loaded = true;
         await this.updateState();
         await this.fetchMediaInfo();
@@ -479,20 +812,28 @@ export class PlayerService {
     }
   }
 
-  async seek(seconds: number): Promise<void> {
+  async seek(seconds: number, passedSeekId?: number): Promise<void> {
     if (!Number.isFinite(seconds)) return;
     const dur = this.duration();
     const nextTime = Math.max(0, Math.min(dur || seconds, seconds));
+    const seekId = passedSeekId !== undefined ? passedSeekId : ++this.seekIdCounter;
+
+    this.isSeeking.set(true);
+    this.activeSeekId = seekId;
 
     if (this.videoEl) {
       this.videoEl.currentTime = nextTime;
       this.currentTime.set(nextTime);
+      this.isSeeking.set(false);
+      this.activeSeekId = null;
     } else {
       try {
-        await Media3Player.seek({ position: nextTime });
+        await Media3Player.seek({ position: nextTime, seekId });
         this.currentTime.set(nextTime);
       } catch (error) {
         console.error('PlayerService: Native Seek failed:', error);
+        this.isSeeking.set(false);
+        this.activeSeekId = null;
       }
     }
   }
@@ -505,8 +846,13 @@ export class PlayerService {
     await this.seek(this.currentTime() - seconds);
   }
 
+  private previousVolumeBeforeMute = 1.0;
+
   async setVolume(value: number): Promise<void> {
     const nextVolume = Math.max(0, Math.min(1, value));
+    if (nextVolume > 0) {
+      this.previousVolumeBeforeMute = nextVolume;
+    }
     this.volume.set(nextVolume);
     this.isMuted.set(nextVolume === 0);
 
@@ -523,18 +869,58 @@ export class PlayerService {
   }
 
   async toggleMute(): Promise<void> {
-    const nextMuted = !this.isMuted();
-    this.isMuted.set(nextMuted);
-
-    if (this.videoEl) {
-      this.videoEl.muted = nextMuted;
+    const willBeMuted = !this.isMuted();
+    if (willBeMuted) {
+      if (this.volume() > 0) {
+        this.previousVolumeBeforeMute = this.volume();
+      }
+      await this.setVolume(0);
     } else {
+      const targetVolume = this.previousVolumeBeforeMute > 0 ? this.previousVolumeBeforeMute : 0.75;
+      await this.setVolume(targetVolume);
+    }
+  }
+
+  async getSystemMediaVolume(): Promise<{ currentVolume: number; maxVolume: number; percentage: number }> {
+    if (Capacitor.isNativePlatform()) {
       try {
-        await Media3Player.setVolume({ volume: nextMuted ? 0 : this.volume() || 1 });
+        const res = await Media3Player.getSystemMediaVolume();
+        if (res && typeof res.percentage === 'number') {
+          const frac = res.percentage / 100;
+          this.systemVolumeFraction = frac;
+          this.volume.set(frac);
+          this.isMuted.set(res.currentVolume === 0);
+        }
+        return res;
       } catch (error) {
-        console.error('PlayerService: Native mute failed:', error);
+        console.warn('PlayerService: Failed to get native system volume:', error);
       }
     }
+    const currentPct = Math.round(this.volume() * 100);
+    return { currentVolume: currentPct, maxVolume: 100, percentage: currentPct };
+  }
+
+  async setSystemMediaVolume(options: { volume?: number; percentage?: number }): Promise<{ currentVolume: number; maxVolume: number; percentage: number }> {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const res = await Media3Player.setSystemMediaVolume(options);
+        if (res && typeof res.percentage === 'number') {
+          const frac = res.percentage / 100;
+          this.systemVolumeFraction = frac;
+          this.volume.set(frac);
+          this.isMuted.set(res.currentVolume === 0);
+        }
+        return res;
+      } catch (error) {
+        console.warn('PlayerService: Failed to set native system volume:', error);
+      }
+    }
+    // Web fallback
+    const targetPct = options.percentage !== undefined ? options.percentage : ((options.volume ?? 1) * 100);
+    const fraction = Math.max(0, Math.min(1, targetPct / 100));
+    await this.setVolume(fraction);
+    this.systemVolumeFraction = fraction;
+    return { currentVolume: Math.round(fraction * 100), maxVolume: 100, percentage: Math.round(fraction * 100) };
   }
 
   async setLoop(enabled: boolean): Promise<void> {
@@ -571,9 +957,9 @@ export class PlayerService {
 
   async setVideoResizeMode(mode: string): Promise<void> {
     if (this.videoEl) {
-      if (mode === 'crop') {
+      if (mode === 'crop' || mode === 'zoom') {
         this.videoEl.style.objectFit = 'cover';
-      } else if (mode === 'stretch') {
+      } else if (mode === 'stretch' || mode === 'fill') {
         this.videoEl.style.objectFit = 'fill';
       } else if (mode === '100') {
         this.videoEl.style.objectFit = 'none';
@@ -582,7 +968,10 @@ export class PlayerService {
       }
     } else {
       try {
-        await Media3Player.setResizeMode({ mode });
+        const nativeMode = (mode === 'crop' || mode === 'zoom') ? 'zoom' :
+                           (mode === 'stretch' || mode === 'fill') ? 'fill' :
+                           mode;
+        await Media3Player.setResizeMode({ mode: nativeMode });
       } catch (error) {
         console.error('PlayerService: Native resize mode failed:', error);
       }
@@ -612,27 +1001,55 @@ export class PlayerService {
     }
   }
 
-  async togglePictureInPicture(): Promise<void> {
-    if (this.videoEl) {
+  async enterPictureInPicture(): Promise<{ pip: boolean; success: boolean }> {
+    if (this.isWeb) {
       try {
-        if (document.pictureInPictureElement) {
-          await document.exitPictureInPicture();
-          this.pictureInPicture.set(false);
-        } else {
+        if (this.videoEl && document.pictureInPictureEnabled) {
           await this.videoEl.requestPictureInPicture();
           this.pictureInPicture.set(true);
+          return { pip: true, success: true };
         }
       } catch (err) {
-        console.warn('PlayerService: Picture-in-Picture API toggle failed:', err);
+        console.warn('PlayerService: Picture-in-Picture API request failed:', err);
       }
-    } else {
-      try {
-        const result = await Media3Player.togglePictureInPicture();
-        this.pictureInPicture.set(!!result.pip);
-      } catch (error) {
-        console.error('PlayerService: Picture-in-picture failed:', error);
-      }
+      return { pip: false, success: false };
     }
+    try {
+      const result = await Media3Player.enterPictureInPicture();
+      this.pictureInPicture.set(!!result.pip);
+      return { pip: !!result.pip, success: !!result.success };
+    } catch (error) {
+      console.error('PlayerService: Picture-in-picture failed:', error);
+      return { pip: false, success: false };
+    }
+  }
+
+  async isPictureInPictureSupported(): Promise<boolean> {
+    if (this.isWeb) {
+      return !!document.pictureInPictureEnabled;
+    }
+    try {
+      const res = await Media3Player.isPictureInPictureSupported();
+      return !!res.supported;
+    } catch {
+      return false;
+    }
+  }
+
+  async isInPictureInPictureMode(): Promise<boolean> {
+    if (this.isWeb) {
+      return !!document.pictureInPictureElement;
+    }
+    try {
+      const res = await Media3Player.isInPictureInPictureMode();
+      return !!res.pip;
+    } catch {
+      return false;
+    }
+  }
+
+  async togglePictureInPicture(): Promise<void> {
+    await this.enterPictureInPicture();
   }
 
   async updateState(): Promise<void> {
@@ -722,7 +1139,11 @@ export class PlayerService {
       fileSize: size,
       fileSizeFormatted: size > 0 ? `${(size / (1024 * 1024)).toFixed(1)} MB` : '150.0 MB',
       filePath: v?.folderPath || v?.src || '',
-      decoder: 'Hardware Accelerated (MediaCodec Direct Pipe)',
+      decoder: this.currentDecoderMode() === 'SW'
+        ? 'Software CPU Engine (Frame-by-Frame Canvas Rasterizer)'
+        : (this.currentDecoderMode() === 'HW+'
+            ? 'Hardware+ Enhanced (GPU + Realtime Shaders & Audio DSP)'
+            : 'Hardware Accelerated (GPU Direct Pipe)'),
       hdr: {
         isHdr: (w >= 3800 || h >= 2100),
         hdrType: (w >= 3800 || h >= 2100) ? 'HDR10 / Dolby Vision' : 'SDR',
@@ -828,4 +1249,336 @@ export class PlayerService {
       }
     }
   }
-}
+
+  async setVideoScale(scale: number): Promise<void> {
+    if (this.isWeb) {
+      if (this.videoEl) {
+        this.videoEl.style.transform = `scale(${scale})`;
+      }
+    } else {
+      try {
+        await Media3Player.setVideoScale({ scale });
+      } catch (error) {
+        console.warn('PlayerService: Failed to set video scale:', error);
+      }
+    }
+  }
+
+  async captureScreenshot(): Promise<{ success: boolean; path?: string }> {
+    if (this.isWeb) {
+      if (!this.videoEl) return { success: false };
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = this.videoEl.videoWidth || 1280;
+        canvas.height = this.videoEl.videoHeight || 720;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(this.videoEl, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+          const a = document.createElement('a');
+          a.href = dataUrl;
+          a.download = `vidora-screenshot-${Date.now()}.jpg`;
+          a.click();
+          return { success: true };
+        }
+        return { success: false };
+      } catch (e) {
+        return { success: false };
+      }
+    } else {
+      try {
+        return await Media3Player.captureScreenshot();
+      } catch (error) {
+        console.error('PlayerService: Screenshot failed:', error);
+        return { success: false };
+      }
+    }
+  }
+
+  async setDecoderMode(mode: 'HW' | 'HW+' | 'SW' | string): Promise<void> {
+    const validMode: 'HW' | 'HW+' | 'SW' = (mode === 'HW+' || mode === 'SW') ? mode : 'HW';
+    this.currentDecoderMode.set(validMode);
+    try {
+      localStorage.setItem('vidora_decoder_mode', validMode);
+    } catch {}
+
+    if (this.isWeb) {
+      this.applyWebDecoderMode(validMode);
+      this.generateWebMediaInfo();
+      return;
+    }
+    try {
+      this.isDecoderSwitching.set(true);
+      this.decoderSwitchTargetTime = this.currentTime();
+      // Safeguard timeout in case native listener doesn't fire
+      setTimeout(() => {
+        if (this.isDecoderSwitching()) {
+          this.isDecoderSwitching.set(false);
+        }
+      }, 2500);
+
+      await Media3Player.setDecoderMode({ mode: validMode });
+      await this.fetchMediaInfo();
+    } catch (error) {
+      this.isDecoderSwitching.set(false);
+      console.error('PlayerService: Failed to set decoder mode:', error);
+    }
+  }
+
+  private applyWebDecoderMode(mode: 'HW' | 'HW+' | 'SW'): void {
+    if (!this.videoEl) return;
+
+    if (mode === 'HW') {
+      this.stopSoftwareCanvasLoop();
+      this.videoEl.style.filter = 'none';
+      this.videoEl.style.transform = 'none';
+      this.videoEl.style.willChange = 'auto';
+      this.videoEl.style.opacity = '1';
+      this.videoEl.style.visibility = 'visible';
+      if (this.swCanvas) {
+        this.swCanvas.style.display = 'none';
+      }
+      if (this.boosterGainNode) {
+        this.boosterGainNode.gain.value = 1.0;
+      }
+    } else if (mode === 'HW+') {
+      this.stopSoftwareCanvasLoop();
+      this.videoEl.style.filter = 'contrast(1.08) saturate(1.15) brightness(1.03)';
+      this.videoEl.style.transform = 'translateZ(0)';
+      this.videoEl.style.willChange = 'filter, transform';
+      this.videoEl.style.opacity = '1';
+      this.videoEl.style.visibility = 'visible';
+      if (this.swCanvas) {
+        this.swCanvas.style.display = 'none';
+      }
+      this.setupWebAudioDsp();
+      if (this.boosterGainNode) {
+        this.boosterGainNode.gain.value = 1.25;
+      }
+    } else if (mode === 'SW') {
+      this.stopSoftwareCanvasLoop();
+      this.videoEl.style.filter = 'contrast(1.02) brightness(1.01)';
+      this.videoEl.style.transform = 'none';
+      this.videoEl.style.willChange = 'auto';
+      this.videoEl.style.opacity = '1';
+      this.videoEl.style.visibility = 'visible';
+      if (this.swCanvas) {
+        this.swCanvas.style.display = 'none';
+      }
+      if (this.boosterGainNode) {
+        this.boosterGainNode.gain.value = 1.0;
+      }
+    }
+  }
+
+  private ensureSoftwareCanvas(): void {
+    if (!this.container) return;
+    if (!this.swCanvas) {
+      this.swCanvas = document.createElement('canvas');
+      this.swCanvas.className = 'sw-decoder-canvas';
+      this.swCanvas.style.position = 'absolute';
+      this.swCanvas.style.top = '0';
+      this.swCanvas.style.left = '0';
+      this.swCanvas.style.width = '100%';
+      this.swCanvas.style.height = '100%';
+      this.swCanvas.style.objectFit = 'contain';
+      this.swCanvas.style.pointerEvents = 'none';
+      this.swCanvas.style.zIndex = '1';
+      this.container.appendChild(this.swCanvas);
+    }
+  }
+
+  private startSoftwareCanvasLoop(): void {
+    this.stopSoftwareCanvasLoop();
+    if (!this.videoEl || !this.swCanvas) return;
+
+    const render = () => {
+      if (this.currentDecoderMode() !== 'SW') return;
+      if (this.videoEl && this.swCanvas && this.videoEl.videoWidth > 0 && this.videoEl.videoHeight > 0) {
+        const vw = this.videoEl.videoWidth;
+        const vh = this.videoEl.videoHeight;
+        if (this.swCanvas.width !== vw || this.swCanvas.height !== vh) {
+          this.swCanvas.width = vw;
+          this.swCanvas.height = vh;
+        }
+        const ctx = this.swCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
+        if (ctx) {
+          ctx.drawImage(this.videoEl, 0, 0, vw, vh);
+        }
+      }
+      if (this.videoEl && 'requestVideoFrameCallback' in this.videoEl) {
+        this.swFrameCallbackId = (this.videoEl as any).requestVideoFrameCallback(render);
+      } else {
+        this.swFrameCallbackId = requestAnimationFrame(render);
+      }
+    };
+
+    if ('requestVideoFrameCallback' in this.videoEl) {
+      this.swFrameCallbackId = (this.videoEl as any).requestVideoFrameCallback(render);
+    } else {
+      this.swFrameCallbackId = requestAnimationFrame(render);
+    }
+  }
+
+  private stopSoftwareCanvasLoop(): void {
+    if (this.swFrameCallbackId !== null) {
+      if (this.videoEl && 'cancelVideoFrameCallback' in this.videoEl) {
+        (this.videoEl as any).cancelVideoFrameCallback(this.swFrameCallbackId);
+      } else {
+        cancelAnimationFrame(this.swFrameCallbackId);
+      }
+      this.swFrameCallbackId = null;
+    }
+  }
+
+  private setupWebAudioDsp(): void {
+    if (!this.videoEl || this.audioCtx) return;
+    try {
+      const AudioCtxClass = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtxClass) return;
+      this.audioCtx = new AudioCtxClass();
+      this.audioSourceNode = this.audioCtx.createMediaElementSource(this.videoEl);
+      this.compressorNode = this.audioCtx.createDynamicsCompressor();
+      this.compressorNode.threshold.value = -22;
+      this.compressorNode.knee.value = 30;
+      this.compressorNode.ratio.value = 4;
+      this.compressorNode.attack.value = 0.003;
+      this.compressorNode.release.value = 0.25;
+
+      this.boosterGainNode = this.audioCtx.createGain();
+      this.boosterGainNode.gain.value = 1.25;
+
+      this.audioSourceNode.connect(this.compressorNode);
+      this.compressorNode.connect(this.boosterGainNode);
+      this.boosterGainNode.connect(this.audioCtx.destination);
+    } catch {
+      // AudioContext or already bound element fallback
+    }
+  }
+
+  async setOrientation(orientation: string): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.setOrientation({ orientation });
+    } catch (e) {
+      console.warn('PlayerService: Failed to set orientation:', e);
+    }
+  }
+
+  async getEqualizer(): Promise<EqualizerInfo> {
+    if (this.isWeb) {
+      return {
+        supported: true,
+        enabled: true,
+        currentPreset: 0,
+        presets: ['Normal', 'Classical', 'Dance', 'Flat', 'Folk', 'Heavy Metal', 'Hip Hop', 'Jazz', 'Pop', 'Rock'],
+        numBands: 5,
+        minBandLevel: -1500,
+        maxBandLevel: 1500,
+        bands: [
+          { index: 0, centerFreq: 60, level: 0 },
+          { index: 1, centerFreq: 230, level: 0 },
+          { index: 2, centerFreq: 910, level: 0 },
+          { index: 3, centerFreq: 3600, level: 0 },
+          { index: 4, centerFreq: 14000, level: 0 },
+        ],
+        bassBoost: 0,
+      };
+    }
+    try {
+      return await Media3Player.getEqualizer();
+    } catch (error) {
+      console.warn('PlayerService: Failed to get equalizer:', error);
+      return {
+        supported: false,
+        enabled: false,
+        currentPreset: 0,
+        presets: [],
+        bands: [],
+        bassBoost: 0,
+      };
+    }
+  }
+
+  async setEqualizerEnabled(enabled: boolean): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.setEqualizerEnabled({ enabled });
+    } catch (error) {
+      console.warn('PlayerService: Failed to set equalizer enabled:', error);
+    }
+  }
+
+  async setEqualizerPreset(preset: number): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.setEqualizerPreset({ preset });
+    } catch (error) {
+      console.warn('PlayerService: Failed to set equalizer preset:', error);
+    }
+  }
+
+  async setEqualizerBand(band: number, level: number): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.setEqualizerBand({ band, level });
+    } catch (error) {
+      console.warn('PlayerService: Failed to set equalizer band:', error);
+    }
+  }
+
+  async setBassBoost(strength: number): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.setBassBoost({ strength });
+    } catch (error) {
+      console.warn('PlayerService: Failed to set bass boost:', error);
+    }
+  }
+
+  async setSystemBarsVisible(visible: boolean): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.setSystemBarsVisible({ visible });
+    } catch (error) {
+      console.warn('PlayerService: Failed to set system bars visibility:', error);
+    }
+  }
+
+  async setScreenBrightness(brightness: number): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.setScreenBrightness({ brightness });
+    } catch (error) {
+      console.warn('PlayerService: Failed to set screen brightness:', error);
+    }
+  }
+
+  async resetScreenBrightness(): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.resetScreenBrightness();
+    } catch (error) {
+      console.warn('PlayerService: Failed to reset screen brightness:', error);
+    }
+  }
+
+  async confirmSmartMux(): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.confirmSmartMux();
+    } catch (error) {
+      console.warn('PlayerService: Failed to confirm Smart Mux pairing:', error);
+    }
+  }
+
+  async playSilently(): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.playSilently();
+      this.smartMuxStatus.set(null);
+    } catch (error) {
+      console.warn('PlayerService: Failed to set play silently:', error);
+    }
+  }
+}

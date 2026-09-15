@@ -12,8 +12,10 @@ dist/
 android/.gradle/
 android/build/
 android/app/build/
-android/app/.cxx/
 android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
 
 # IDE
 .idea/
@@ -41,3 +43,20 @@ Thumbs.db
 *.aab
 # Large sample videos
 public/videos/
+
+# Firebase
+android/app/google-services.json
+
+# Generated binaries
+android/classes.jar
+
+# Development scratch files
+scratch/
+
+# Test/debug screenshots
+live_*.png
+manual_check*.png
+device_screenshot.png
+
+# Manual/testing screenshots
+manual_page_*.png

@@ -2,24 +2,60 @@ package com.vidora.player;
 
 import android.app.Activity;
 import android.app.PictureInPictureParams;
+import android.app.PendingIntent;
+import android.app.RemoteAction;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
+import android.util.Rational;
+import androidx.core.content.ContextCompat;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.PixelCopy;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.content.ContentValues;
+import android.graphics.Bitmap;
+import android.os.Environment;
+import android.view.TextureView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import android.media.AudioManager;
+import android.content.BroadcastReceiver;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.res.AssetFileDescriptor;
+import android.media.audiofx.Equalizer;
+import android.media.audiofx.BassBoost;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import androidx.annotation.NonNull;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.ColorInfo;
 import androidx.media3.common.Format;
@@ -33,13 +69,38 @@ import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.ContentDataSource;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.FileDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.audio.AudioCapabilities;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import com.vidora.player.smartmux.AudioCandidate;
+import com.vidora.player.smartmux.SmartMuxManager;
+import com.vidora.player.smartmux.SmartMuxState;
+import com.vidora.player.smartmux.VideoTrackInspector;
+import androidx.media3.exoplayer.upstream.DefaultAllocator;
 import androidx.media3.extractor.DefaultExtractorsFactory;
+import androidx.media3.extractor.Extractor;
+import androidx.media3.extractor.ExtractorsFactory;
+import androidx.media3.extractor.mkv.MatroskaExtractor;
+import androidx.media3.extractor.mkv.PatchedMatroskaExtractor;
+import androidx.media3.extractor.mp4.Mp4Extractor;
+import androidx.media3.extractor.text.DefaultSubtitleParserFactory;
+import androidx.media3.extractor.text.SubtitleParser;
+import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.text.TextOutput;
+import androidx.media3.exoplayer.text.TextRenderer;
+import android.os.Looper;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
@@ -66,19 +127,216 @@ public class Media3PlayerPlugin extends Plugin {
     private HandlerThread playerThread;
     private Handler playerHandler;
 
+    // Video Frame Brightness state (controls video frame brightness without altering hardware display backlight)
+    private View videoBrightnessOverlay;
+    private float currentVideoBrightness = 1.0f;
+
+    // Seek Coordinator state
+    private final AtomicLong seekIdGenerator = new AtomicLong(0);
+    private long currentSeekId = 0;
+    private boolean isSeekingActive = false;
+    private long pendingSeekTargetMs = -1;
+
+    // Bounded Error Recovery state
+    private int recoveryAttempts = 0;
+    private static final int MAX_RECOVERY_ATTEMPTS = 2;
+    private long lastSafePlaybackPositionMs = 0;
+    private boolean wasPlayingBeforeError = false;
+
+    private Equalizer equalizer = null;
+    private BassBoost bassBoost = null;
+    private boolean equalizerEnabled = true;
+    private short currentEqualizerPreset = 0;
+    private int currentBassBoostStrength = 0;
+
     private boolean fullscreen = false;
     private boolean pictureInPicture = false;
     private boolean loopEnabled = false;
     private float currentVolume = 1.0f;
     private float currentPlaybackRate = 1.0f;
     private String currentResizeMode = "fit";
+    private String currentDecoderMode = "HW";
     private Uri currentMediaUri = null;
+    private String currentMediaFilePath = null; // Physical path for Smart Mux pre-inspection
+    private BroadcastReceiver volumeReceiver = null;
+    private SmartMuxManager smartMuxManager = null;
+    private DefaultMediaSourceFactory currentMediaSourceFactory = null;
+
+    // Picture-in-Picture (PiP) State & Constants
+    private static final String ACTION_PIP_CONTROL = "com.vidora.player.PIP_CONTROL";
+    private static final String EXTRA_PIP_ACTION = "pip_action";
+    private static final String PIP_ACTION_PLAY = "play";
+    private static final String PIP_ACTION_PAUSE = "pause";
+    private static final String PIP_ACTION_PREV = "prev";
+    private static final String PIP_ACTION_NEXT = "next";
+
+    private static Media3PlayerPlugin instance;
+
+    public static Media3PlayerPlugin getInstance() {
+        return instance;
+    }
+
+    private boolean isPlayerActive = false;
+    private boolean isDecoderSwitching = false;
+    private long decoderSwitchTargetPositionMs = -1;
+    private long lastSafePlaybackDurationMs = 0;
+    private ImageView freezeFrameOverlay = null;
+    private BroadcastReceiver pipReceiver = null;
+    private int lastBoundsLeft = 0;
+    private int lastBoundsTop = 0;
+    private int lastBoundsWidth = 0;
+    private int lastBoundsHeight = 0;
+
+    @Override
+    public void load() {
+        super.load();
+        instance = this;
+        registerVolumeReceiver();
+        registerPipReceiver();
+        initSmartMux();
+    }
+
+    private void initSmartMux() {
+        if (smartMuxManager != null) return;
+        smartMuxManager = new SmartMuxManager(getContext());
+        smartMuxManager.setListener(new SmartMuxManager.SmartMuxListener() {
+            @Override
+            public void onSmartMuxStatusChanged(SmartMuxState state, AudioCandidate candidate, String message) {
+                JSObject event = new JSObject();
+                event.put("state", state.name());
+                event.put("message", message != null ? message : "");
+                if (candidate != null) {
+                    event.put("audio", candidate.toJSObject());
+                }
+                notifyListeners("smartMuxStatusChanged", event);
+
+                // If Smart Mux could not find audio (or confidence too low) AND the player
+                // is still idle (i.e. we entered via the VIDEO_ONLY pre-inspection path and
+                // never called player.prepare()), load the original video as a silent fallback
+                // so the user at least sees the video rather than a frozen screen.
+                if ((state == SmartMuxState.NO_AUDIO_FOUND || state == SmartMuxState.LOW_CONFIDENCE
+                    || state == SmartMuxState.FAILED) && currentMediaUri != null) {
+                    runOnPlayerThread(() -> {
+                        if (player != null && player.getPlaybackState() == Player.STATE_IDLE
+                            && player.getCurrentMediaItem() == null) {
+                            Log.i("VidoraSmartMux", "No audio found — falling back to silent video playback.");
+                            player.setMediaItem(MediaItem.fromUri(currentMediaUri));
+                            player.prepare();
+                        }
+                    });
+                }
+            }
+
+            @Override
+            public void onApplyMergingMediaSource(@NonNull MediaSource mergingMediaSource, @NonNull AudioCandidate candidate) {
+                runOnPlayerThread(() -> {
+                    if (player != null) {
+                        long currentPos = Math.max(0, player.getCurrentPosition());
+                        boolean wasPlaying = player.isPlaying();
+                        player.setMediaSource(mergingMediaSource, currentPos);
+                        player.prepare();
+                        if (wasPlaying) {
+                            player.play();
+                        }
+                        emitMediaInfoChanged();
+                    }
+                });
+            }
+        });
+    }
+
+    private void registerPipReceiver() {
+        if (pipReceiver != null) return;
+        pipReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || !ACTION_PIP_CONTROL.equals(intent.getAction())) return;
+                String action = intent.getStringExtra(EXTRA_PIP_ACTION);
+                if (action == null) return;
+
+                Log.d(TAG, "PiP broadcast received action: " + action);
+
+                if (PIP_ACTION_PLAY.equals(action)) {
+                    runOnPlayerThread(() -> {
+                        if (player != null) {
+                            player.play();
+                            updatePictureInPictureParams();
+                        }
+                    });
+                } else if (PIP_ACTION_PAUSE.equals(action)) {
+                    runOnPlayerThread(() -> {
+                        if (player != null) {
+                            player.pause();
+                            updatePictureInPictureParams();
+                        }
+                    });
+                } else if (PIP_ACTION_PREV.equals(action)) {
+                    getActivity().runOnUiThread(() -> {
+                        JSObject prevData = new JSObject();
+                        prevData.put("action", "previous");
+                        notifyListeners("pipAction", prevData);
+                    });
+                } else if (PIP_ACTION_NEXT.equals(action)) {
+                    getActivity().runOnUiThread(() -> {
+                        JSObject nextData = new JSObject();
+                        nextData.put("action", "next");
+                        notifyListeners("pipAction", nextData);
+                    });
+                }
+            }
+        };
+
+        IntentFilter filter = new IntentFilter(ACTION_PIP_CONTROL);
+        ContextCompat.registerReceiver(getContext(), pipReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    private void registerVolumeReceiver() {
+        try {
+            volumeReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if ("android.media.VOLUME_CHANGED_ACTION".equals(intent.getAction())) {
+                        int streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1);
+                        if (streamType == AudioManager.STREAM_MUSIC) {
+                            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+                            if (am != null) {
+                                int current = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                                int pct = max > 0 ? Math.round(((float) current / (float) max) * 100f) : 0;
+                                JSObject data = new JSObject();
+                                data.put("currentVolume", current);
+                                data.put("maxVolume", max);
+                                data.put("percentage", pct);
+                                notifyListeners("systemVolumeChanged", data);
+                            }
+                        }
+                    }
+                }
+            };
+            IntentFilter filter = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+            ContextCompat.registerReceiver(getContext(), volumeReceiver, filter, ContextCompat.RECEIVER_EXPORTED);
+        } catch (Exception e) {
+            Log.w(TAG, "Could not register volume receiver: " + e.getMessage());
+        }
+    }
+
 
     private final Runnable positionUpdater = new Runnable() {
         @Override
         public void run() {
             if (player != null) {
-                sendState();
+                if (!isSeekingActive) {
+                    long cur = player.getCurrentPosition();
+                    if (!isDecoderSwitching) {
+                        if (cur > 0) {
+                            lastSafePlaybackPositionMs = cur;
+                        }
+                        sendState();
+                    } else if (decoderSwitchTargetPositionMs > 0 && cur >= decoderSwitchTargetPositionMs - 500) {
+                        lastSafePlaybackPositionMs = cur;
+                        sendState();
+                    }
+                }
                 if (playerHandler != null && player != null) {
                     playerHandler.postDelayed(this, POSITION_INTERVAL);
                 }
@@ -98,13 +356,42 @@ public class Media3PlayerPlugin extends Plugin {
             return;
         }
 
+        String filePath = call.getString("filePath");
+        String folderPath = call.getString("folderPath");
+        String title = call.getString("title");
+        Long duration = call.getLong("duration");
+        Long size = call.getLong("size");
+        String requestedDecoderMode = call.getString("decoderMode");
+        if (requestedDecoderMode != null && !requestedDecoderMode.trim().isEmpty()) {
+            currentDecoderMode = requestedDecoderMode.trim();
+        } else {
+            currentDecoderMode = "HW";
+        }
+
         Uri mediaUri;
         try {
-            Log.d(TAG, "Original URI: " + uriString);
-            mediaUri = resolveMediaUri(uriString);
-            Log.d(TAG, "Resolved Media URI: " + mediaUri);
+            Log.d("VIDORA_PLAYBACK", "Original URI: " + uriString);
+            if (filePath != null && !filePath.trim().isEmpty()) {
+                File directFile = new File(filePath.trim());
+                if (directFile.exists() && directFile.canRead()) {
+                    mediaUri = Uri.fromFile(directFile);
+                } else {
+                    mediaUri = resolveMediaUri(uriString);
+                }
+            } else {
+                mediaUri = resolveMediaUri(uriString);
+            }
+            Log.d("VIDORA_PLAYBACK", "Resolved Media URI: " + mediaUri);
+
+            if (!validateUriAccessible(getContext(), mediaUri)) {
+                Log.w("VIDORA_PLAYBACK", "Warning: URI accessibility check note: " + mediaUri);
+                if ("file".equalsIgnoreCase(mediaUri.getScheme())) {
+                    call.reject("Media file not found or inaccessible: " + mediaUri);
+                    return;
+                }
+            }
         } catch (Exception error) {
-            Log.e(TAG, "Failed to resolve media URI.", error);
+            Log.e("VIDORA_PLAYBACK", "Failed to resolve media URI.", error);
             call.reject("Invalid video URI.", error);
             return;
         }
@@ -112,17 +399,32 @@ public class Media3PlayerPlugin extends Plugin {
         ensurePlayerThread();
         final Uri finalMediaUri = mediaUri;
         currentMediaUri = finalMediaUri;
+        currentMediaFilePath = (filePath != null && !filePath.isEmpty()) ? filePath : null;
+        recoveryAttempts = 0;
+        lastSafePlaybackPositionMs = 0;
+        isSeekingActive = false;
+        isPlayerActive = true;
 
         playerHandler.post(() -> {
             try {
+                if (smartMuxManager != null) {
+                    smartMuxManager.resetForNewMedia(
+                        finalMediaUri,
+                        filePath,
+                        title,
+                        duration != null ? duration : 0,
+                        size != null ? size : 0
+                    );
+                }
                 createPlayer(finalMediaUri);
+                updatePictureInPictureParams();
 
                 JSObject result = new JSObject();
                 result.put("uri", finalMediaUri.toString());
                 result.put("loaded", true);
                 call.resolve(result);
             } catch (Exception error) {
-                Log.e(TAG, "Failed to load video.", error);
+                Log.e("VIDORA_PLAYBACK", "Failed to load video.", error);
                 call.reject("Failed to load video: " + error.getMessage(), error);
             }
         });
@@ -133,100 +435,394 @@ public class Media3PlayerPlugin extends Plugin {
     // =========================================================
 
     private void createPlayer(Uri mediaUri) {
+        createPlayer(mediaUri, 0, false);
+    }
+
+    private void createPlayer(Uri mediaUri, long startPositionMs, boolean playWhenReady) {
         releasePlayerInternal();
 
         Context context = getContext();
+        // 1. Hardware Accelerated Renderers with FFmpeg Software Fallback and Universal Audio Sink
+        DefaultRenderersFactory renderersFactory = new NextRenderersFactory(context) {
+            @Override
+            protected AudioSink buildAudioSink(
+                Context context,
+                boolean enableFloatOutput,
+                boolean enableAudioTrackPlaybackParams
+            ) {
+                // Set enableFloatOutput to false for universal 5.1 / 6-channel surround sound downmixing.
+                // Android's AudioTrack fails with ERROR_BAD_VALUE when given 6-channel float PCM on phones,
+                // whereas 16-bit integer PCM is supported universally on 100% of devices.
+                return new DefaultAudioSink.Builder(context)
+                    .setAudioCapabilities(AudioCapabilities.getCapabilities(context))
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(true)
+                    .build();
+            }
 
-        // 1. Hardware Accelerated Renderers with Software Fallback
-        DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-            .setEnableDecoderFallback(true);
+            @Override
+            protected void buildTextRenderers(
+                Context context,
+                TextOutput output,
+                Looper outputLooper,
+                int extensionRendererMode,
+                ArrayList<Renderer> out
+            ) {
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out);
+                for (Renderer r : out) {
+                    if (r instanceof TextRenderer) {
+                        ((TextRenderer) r).experimentalSetLegacyDecodingEnabled(true);
+                    }
+                }
+            }
+        };
 
-        // 2. Comprehensive Extractor Factory for All Containers (MP4, MKV, AVI, MOV, WebM, TS, FLV, OGG, WAV, etc.)
-        DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
-            .setConstantBitrateSeekingEnabled(true);
+        // Decoder configuration based on currentDecoderMode:
+        // setEnableDecoderFallback(true) allows ExoPlayer to try the next available decoder
+        // (including FFmpeg FfmpegVideoRenderer) when the preferred hardware decoder fails
+        // on 10-bit HEVC (Main 10@L4), high bitrates, or unsupported color profiles.
+        renderersFactory.setEnableDecoderFallback(true);
+        renderersFactory.setAllowedVideoJoiningTimeMs(5000L);
+        if ("SW".equalsIgnoreCase(currentDecoderMode)) {
+            // Software mode: Prefer FFmpeg software video & audio renderers ahead of MediaCodec
+            renderersFactory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
+            renderersFactory.setMediaCodecSelector((mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
+                List<MediaCodecInfo> decoders = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
+                // Only sort video decoders for SW; never restrict audio decoders!
+                if (MimeTypes.isVideo(mimeType)) {
+                    List<MediaCodecInfo> sorted = new ArrayList<>();
+                    // Software decoders first
+                    for (MediaCodecInfo info : decoders) {
+                        if (info.softwareOnly || !info.hardwareAccelerated || (info.name != null && (info.name.startsWith("c2.android.") || info.name.startsWith("OMX.google.")))) {
+                            sorted.add(info);
+                        }
+                    }
+                    // Retain HW decoders as secondary fallback
+                    for (MediaCodecInfo info : decoders) {
+                        if (!sorted.contains(info)) {
+                            sorted.add(info);
+                        }
+                    }
+                    return sorted.isEmpty() ? decoders : sorted;
+                }
+                return decoders;
+            });
+        } else if ("HW+".equalsIgnoreCase(currentDecoderMode)) {
+            try {
+                renderersFactory.forceEnableMediaCodecAsynchronousQueueing();
+            } catch (Exception ignored) {}
+            // HW+ mode: Hardware first with FFmpeg fallback if hardware decoder fails on 10-bit HEVC
+            renderersFactory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+            renderersFactory.setMediaCodecSelector((mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
+                List<MediaCodecInfo> decoders = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
+                // Only sort video decoders for HW+; never restrict audio decoders!
+                if (MimeTypes.isVideo(mimeType)) {
+                    List<MediaCodecInfo> sorted = new ArrayList<>();
+                    // Hardware-accelerated decoders first
+                    for (MediaCodecInfo info : decoders) {
+                        if (info.hardwareAccelerated) {
+                            sorted.add(info);
+                        }
+                    }
+                    // Software decoders appended as fallback for 10-bit HEVC (Main 10) on devices without 10-bit HW support
+                    for (MediaCodecInfo info : decoders) {
+                        if (!sorted.contains(info)) {
+                            sorted.add(info);
+                        }
+                    }
+                    return sorted.isEmpty() ? decoders : sorted;
+                }
+                return decoders;
+            });
+        } else {
+            // Default HW mode: Hardware-accelerated with software fallback (c2.android.hevc.decoder)
+            renderersFactory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
+            renderersFactory.setMediaCodecSelector((mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
+                List<MediaCodecInfo> decoders = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
+                if (MimeTypes.isVideo(mimeType)) {
+                    List<MediaCodecInfo> sorted = new ArrayList<>();
+                    for (MediaCodecInfo info : decoders) {
+                        if (info.hardwareAccelerated) {
+                            sorted.add(info);
+                        }
+                    }
+                    for (MediaCodecInfo info : decoders) {
+                        if (!sorted.contains(info)) {
+                            sorted.add(info);
+                        }
+                    }
+                    return sorted.isEmpty() ? decoders : sorted;
+                }
+                return decoders;
+            });
+        }
 
-        // 3. High-Quality Track Selector with Full 4K/8K/60FPS/120FPS Capabilities
+        // 2. Comprehensive Extractor Factory for All Containers (True Keyframe Index Seeking & Secondary SeekHead Support)
+        DefaultExtractorsFactory defaultExtractorsFactory = new DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(false)
+            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS);
+
+        ExtractorsFactory extractorsFactory = new ExtractorsFactory() {
+            @Override
+            public Extractor[] createExtractors() {
+                return patch(defaultExtractorsFactory.createExtractors());
+            }
+
+            @Override
+            public Extractor[] createExtractors(Uri uri, Map<String, List<String>> responseHeaders) {
+                return patch(defaultExtractorsFactory.createExtractors(uri, responseHeaders));
+            }
+
+            private Extractor[] patch(Extractor[] defaultExtractors) {
+                Extractor[] result = new Extractor[defaultExtractors.length];
+                for (int i = 0; i < defaultExtractors.length; i++) {
+                    if (defaultExtractors[i] instanceof MatroskaExtractor) {
+                        result[i] = new PatchedMatroskaExtractor(
+                            new DefaultSubtitleParserFactory(),
+                            0
+                        );
+                    } else {
+                        result[i] = defaultExtractors[i];
+                    }
+                }
+                return result;
+            }
+        };
+
+        // 3. High-Quality Track Selector — allow exceeding renderer capabilities so ExoPlayer
+        // attempts 10-bit HEVC and multichannel 5.1 playback even when hardware decoders report limited capabilities.
         DefaultTrackSelector trackSelector = new DefaultTrackSelector(context);
         DefaultTrackSelector.Parameters parameters = trackSelector.buildUponParameters()
             .setAllowVideoMixedMimeTypeAdaptiveness(true)
             .setAllowVideoNonSeamlessAdaptiveness(true)
-            .setExceedRendererCapabilitiesIfNecessary(true)
+            .setAllowAudioMixedMimeTypeAdaptiveness(true)
+            .setAllowAudioMixedChannelCountAdaptiveness(true)
+            .setExceedRendererCapabilitiesIfNecessary(true)  // Critical for 4K/10-bit HEVC & multichannel 5.1
             .build();
         trackSelector.setParameters(parameters);
 
-        // 4. High-Bitrate Buffer Management (Prevents Stutter in 4K HDR)
+        // 4. Tuned Load Control & Segment Allocator for Smooth 4K Scrubbing & Playback.
+        // 128KB block size handles 4K HEVC bitrates (can peak at 80+ Mbps) without excessive
+        // GC pressure compared to the default 64KB block size.
+        DefaultAllocator allocator = new DefaultAllocator(true, 128 * 1024);
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+            .setAllocator(allocator)
             .setBufferDurationsMs(
-                15000, // Min buffer: 15s
-                50000, // Max buffer: 50s
-                1500,  // Playback buffer: 1.5s
-                3000   // Rebuffer: 3s
+                15000, // Min buffer: 15s (prevents starvation on high bitrate 4K/MKV)
+                60000, // Max buffer: 60s (larger headroom for 4K to prevent rebuffering mid-scene)
+                1000,  // Playback start buffer: 1.0s (responsive time-to-first-frame for local media)
+                2500   // Rebuffer threshold: 2.5s
             )
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(5000, false) // 5s back buffer for 4K seeks (prevents re-download on back-seek)
             .build();
 
-        // 5. Build ExoPlayer
+        // 5. Robust Universal DataSource with ContentResolver support
+        DefaultDataSource.Factory dataSourceFactory = new DefaultDataSource.Factory(context);
+        DefaultMediaSourceFactory mediaSourceFactory =
+            new DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory);
+        currentMediaSourceFactory = mediaSourceFactory;
+
+        // 6. Build ExoPlayer
         player = new ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(context, extractorsFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .build();
 
+        // 7. Audio Attributes for Multichannel Downmixing & System Audio Routing
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build();
+        player.setAudioAttributes(audioAttributes, true);
+
         if (playerView != null) {
-            getActivity().runOnUiThread(() -> {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
                 playerView.setPlayer(player);
-            });
+                playerView.setVisibility(View.VISIBLE);
+            } else {
+                getActivity().runOnUiThread(() -> {
+                    if (playerView != null) {
+                        playerView.setPlayer(player);
+                        playerView.setVisibility(View.VISIBLE);
+                    }
+                });
+            }
         }
 
-        player.setVolume(currentVolume);
+        if (isDecoderSwitching) {
+            player.setVolume(0f); // Silence initial audio buffer during decoder handover
+        } else {
+            player.setVolume(currentVolume);
+        }
         player.setPlaybackSpeed(currentPlaybackRate);
         player.setRepeatMode(loopEnabled ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
         player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
 
         player.addListener(new Player.Listener() {
             @Override
-            public void onPlaybackStateChanged(int playbackState) {
-                if (playbackState == Player.STATE_ENDED) {
-                    notifyListeners("ended", new JSObject());
-                }
-                sendState();
-                if (playbackState == Player.STATE_READY) {
-                    emitMediaInfoChanged();
+            public void onPositionDiscontinuity(
+                @NonNull Player.PositionInfo oldPosition,
+                @NonNull Player.PositionInfo newPosition,
+                @Player.DiscontinuityReason int reason
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    Log.d("VIDORA_SEEK", "Discontinuity seek processed to: " + newPosition.positionMs + "ms");
+                    checkAndCompleteSeek();
                 }
             }
 
             @Override
-            public void onIsPlayingChanged(boolean isPlaying) {
+            public void onRenderedFirstFrame() {
+                hideFreezeFrameOverlay();
+                recoveryAttempts = 0;
+                if (isDecoderSwitching) {
+                    isDecoderSwitching = false;
+                    decoderSwitchTargetPositionMs = -1;
+                    if (player != null) {
+                        player.setVolume(currentVolume);
+                    }
+                    startPositionUpdates();
+                    JSObject data = new JSObject();
+                    data.put("position", player != null ? player.getCurrentPosition() / 1000.0 : 0);
+                    long dur = player != null ? player.getDuration() : 0;
+                    if (dur <= 0 && lastSafePlaybackDurationMs > 0) dur = lastSafePlaybackDurationMs;
+                    data.put("duration", dur > 0 ? dur / 1000.0 : 0);
+                    notifyListeners("playbackRenderedFirstFrame", data);
+                }
+                checkAndCompleteSeek();
+                ensureVideoBrightnessOverlay();
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_ENDED) {
+                    notifyListeners("ended", new JSObject());
+                } else if (playbackState == Player.STATE_READY) {
+                    recoveryAttempts = 0;
+                    // NOTE: During decoder switching, DO NOT hide overlay or clear isDecoderSwitching here!
+                    // Wait for onRenderedFirstFrame() so the surface has drawn the target frame.
+                    if (!isDecoderSwitching) {
+                        hideFreezeFrameOverlay();
+                        checkAndCompleteSeek();
+                    }
+                    emitMediaInfoChanged();
+                }
+                emitPlaybackStateChanged(playbackState);
                 sendState();
+                updatePictureInPictureParams();
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                wasPlayingBeforeError = isPlaying;
+                sendState();
+                updatePictureInPictureParams();
+            }
+
+            @Override
+            public void onAudioSessionIdChanged(int audioSessionId) {
+                initAudioEffects(audioSessionId);
             }
 
             @Override
             public void onVideoSizeChanged(@NonNull VideoSize videoSize) {
                 emitMediaInfoChanged();
+                updatePictureInPictureParams();
             }
 
             @Override
             public void onTracksChanged(@NonNull Tracks tracks) {
                 emitMediaInfoChanged();
+                checkAndTriggerSmartMux(tracks);
             }
 
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
-                Log.e(TAG, "Playback error: " + error.getMessage(), error);
-                JSObject data = new JSObject();
-                data.put("message", error.getMessage());
-                data.put("errorCode", error.errorCode);
-                data.put("errorName", error.getErrorCodeName());
-                notifyListeners("error", data);
+                handlePlaybackError(error);
             }
         });
 
-        MediaItem mediaItem = MediaItem.fromUri(mediaUri);
-        player.setMediaItem(mediaItem);
-        player.prepare();
-        startPositionUpdates();
+        // ── Smart Mux Media Source Setup ──────────────────────────────────────────────────
+        AudioCandidate cachedAudio = smartMuxManager != null ? smartMuxManager.checkCachedPairing() : null;
+
+        if (cachedAudio != null) {
+            // Fast path: cached pairing — apply MergingMediaSource immediately
+            Log.i("VidoraSmartMux", "Pre-pairing video with cached audio: " + cachedAudio.getDisplayName());
+            MediaSource mergedSource = SmartMuxManager.createMergingMediaSource(
+                mediaSourceFactory, mediaUri, cachedAudio.getUri());
+            if (startPositionMs > 0) {
+                player.setMediaSource(mergedSource, startPositionMs);
+            } else {
+                player.setMediaSource(mergedSource);
+            }
+            player.setPlayWhenReady(playWhenReady);
+            player.prepare();
+            if (startPositionMs > 0) {
+                player.seekTo(startPositionMs);
+            }
+        } else {
+            // Always prepare the media item in ExoPlayer so its native MatroskaExtractor parses
+            // all container tracks (10-bit HEVC, 5.1 HE-AAC audio, and subtitles).
+            // onTracksChanged will automatically trigger Smart Mux if the file is truly video-only.
+            MediaItem mediaItem = MediaItem.fromUri(mediaUri);
+            if (startPositionMs > 0) {
+                player.setMediaItem(mediaItem, startPositionMs);
+            } else {
+                player.setMediaItem(mediaItem);
+            }
+            player.setPlayWhenReady(playWhenReady);
+            player.prepare();
+            if (startPositionMs > 0) {
+                player.seekTo(startPositionMs);
+            }
+        }
+
+        int audioSessionId = player.getAudioSessionId();
+        if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId != 0) {
+            initAudioEffects(audioSessionId);
+        }
+
+        if (!isDecoderSwitching) {
+            startPositionUpdates();
+        }
     }
+
+    private void initAudioEffects(int audioSessionId) {
+        releaseAudioEffects();
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return;
+        try {
+            equalizer = new Equalizer(0, audioSessionId);
+            equalizer.setEnabled(equalizerEnabled);
+            if (currentEqualizerPreset >= 0 && currentEqualizerPreset < equalizer.getNumberOfPresets()) {
+                equalizer.usePreset(currentEqualizerPreset);
+            }
+            bassBoost = new BassBoost(0, audioSessionId);
+            bassBoost.setEnabled(equalizerEnabled && bassBoost.getStrengthSupported());
+            if (bassBoost.getStrengthSupported()) {
+                bassBoost.setStrength((short) currentBassBoostStrength);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Audio effect initialization note: " + e.getMessage());
+        }
+    }
+
+    private void releaseAudioEffects() {
+        if (equalizer != null) {
+            try {
+                equalizer.release();
+            } catch (Exception ignored) {}
+            equalizer = null;
+        }
+        if (bassBoost != null) {
+            try {
+                bassBoost.release();
+            } catch (Exception ignored) {}
+            bassBoost = null;
+        }
+    }
+
 
     // =========================================================
     // ATTACH PLAYER VIEW
@@ -249,35 +845,53 @@ public class Media3PlayerPlugin extends Plugin {
         final int viewWidth = Math.max(1, width.intValue());
         final int viewHeight = Math.max(1, height.intValue());
 
+        Activity act = getActivity();
+        if (pictureInPicture || (act != null && act.isInPictureInPictureMode())) {
+            call.resolve();
+            return;
+        }
+
         getActivity().runOnUiThread(() -> {
             try {
+                Activity activity = getActivity();
+                if (pictureInPicture || (activity != null && activity.isInPictureInPictureMode())) {
+                    call.resolve();
+                    return;
+                }
+
                 ensurePlayerView();
 
-                Activity activity = getActivity();
                 if (activity != null) {
                     Window window = activity.getWindow();
                     if (window != null) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                            window.getAttributes().layoutInDisplayCutoutMode =
-                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                        window.getAttributes().layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                        WindowCompat.setDecorFitsSystemWindows(window, false);
+                        WindowInsetsControllerCompat insetsController =
+                            WindowCompat.getInsetsController(window, window.getDecorView());
+                        if (insetsController != null) {
+                            // Ensure white status bar and navigation bar icons for cinematic dark/Royal Amethyst player
+                            insetsController.setAppearanceLightStatusBars(false);
+                            insetsController.setAppearanceLightNavigationBars(false);
                         }
-                        window.setStatusBarColor(Color.TRANSPARENT);
-                        window.setNavigationBarColor(Color.TRANSPARENT);
-                        View decorView = window.getDecorView();
-                        decorView.setSystemUiVisibility(
-                            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN
-                        );
                     }
                 }
 
                 getBridge().getWebView().setBackgroundColor(Color.TRANSPARENT);
+                if (player != null && playerView != null && playerView.getPlayer() == null) {
+                    playerView.setPlayer(player);
+                }
+                lastBoundsLeft = left;
+                lastBoundsTop = top;
+                lastBoundsWidth = viewWidth;
+                lastBoundsHeight = viewHeight;
+                isPlayerActive = true;
+                updatePictureInPictureParams();
+
                 updatePlayerViewLayout(left, top, viewWidth, viewHeight);
-                playerView.setVisibility(View.VISIBLE);
+                if (playerView != null) {
+                    playerView.setVisibility(View.VISIBLE);
+                }
                 call.resolve();
             } catch (Exception error) {
                 Log.e(TAG, "Failed to attach PlayerView.", error);
@@ -307,12 +921,36 @@ public class Media3PlayerPlugin extends Plugin {
         final int viewWidth = Math.max(1, width.intValue());
         final int viewHeight = Math.max(1, height.intValue());
 
+        Activity act = getActivity();
+        if (pictureInPicture || (act != null && act.isInPictureInPictureMode())) {
+            call.resolve();
+            return;
+        }
+
         getActivity().runOnUiThread(() -> {
+            Activity currentAct = getActivity();
+            if (pictureInPicture || (currentAct != null && currentAct.isInPictureInPictureMode())) {
+                call.resolve();
+                return;
+            }
+
             if (playerView == null) {
                 ensurePlayerView();
             }
             if (playerView != null) {
+                if (player != null && playerView.getPlayer() == null) {
+                    playerView.setPlayer(player);
+                }
+                getBridge().getWebView().setBackgroundColor(Color.TRANSPARENT);
+                lastBoundsLeft = left;
+                lastBoundsTop = top;
+                lastBoundsWidth = viewWidth;
+                lastBoundsHeight = viewHeight;
+                isPlayerActive = true;
+                updatePictureInPictureParams();
+
                 updatePlayerViewLayout(left, top, viewWidth, viewHeight);
+                playerView.setVisibility(View.VISIBLE);
             }
             call.resolve();
         });
@@ -335,17 +973,27 @@ public class Media3PlayerPlugin extends Plugin {
             false
         );
 
+        freezeFrameOverlay = new ImageView(activity);
+        freezeFrameOverlay.setLayoutParams(new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        freezeFrameOverlay.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        freezeFrameOverlay.setVisibility(View.GONE);
+        playerView.addView(freezeFrameOverlay);
+
         if (player != null) {
             playerView.setPlayer(player);
         }
 
-        playerView.setBackgroundColor(Color.BLACK);
         applyResizeMode();
 
         ViewGroup.LayoutParams params = createLayoutParams(webViewParent, 0, 0, 1, 1);
         int webViewIndex = webViewParent.indexOfChild(getBridge().getWebView());
         webViewParent.addView(playerView, webViewIndex, params);
         rootContainer = webViewParent;
+        getBridge().getWebView().setBackgroundColor(Color.TRANSPARENT);
+        ensureVideoBrightnessOverlay();
     }
 
     private ViewGroup.LayoutParams createLayoutParams(ViewGroup parent, int x, int y, int width, int height) {
@@ -385,22 +1033,37 @@ public class Media3PlayerPlugin extends Plugin {
     @PluginMethod
     public void detachView(PluginCall call) {
         getActivity().runOnUiThread(() -> {
+            if (freezeFrameOverlay != null && freezeFrameOverlay.getParent() instanceof ViewGroup) {
+                ((ViewGroup) freezeFrameOverlay.getParent()).removeView(freezeFrameOverlay);
+            }
+            freezeFrameOverlay = null;
             if (playerView != null && playerView.getParent() instanceof ViewGroup) {
                 ViewGroup parent = (ViewGroup) playerView.getParent();
                 parent.removeView(playerView);
             }
+            if (videoBrightnessOverlay != null && videoBrightnessOverlay.getParent() instanceof ViewGroup) {
+                ((ViewGroup) videoBrightnessOverlay.getParent()).removeView(videoBrightnessOverlay);
+            }
+            videoBrightnessOverlay = null;
             playerView = null;
             rootContainer = null;
+            isPlayerActive = false;
+            updatePictureInPictureParams();
 
-            getBridge().getWebView().setBackgroundColor(Color.BLACK);
+            getBridge().getWebView().setBackgroundColor(Color.TRANSPARENT);
 
             Activity activity = getActivity();
             if (activity != null) {
+                activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                 Window window = activity.getWindow();
                 if (window != null) {
-                    View decorView = window.getDecorView();
-                    decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                    WindowInsetsControllerCompat insetsController =
+                        WindowCompat.getInsetsController(window, window.getDecorView());
+                    if (insetsController != null) {
+                        insetsController.show(WindowInsetsCompat.Type.systemBars());
+                    }
                 }
+                MainActivity.applyCurrentSystemBars(activity);
             }
             call.resolve();
         });
@@ -442,6 +1105,8 @@ public class Media3PlayerPlugin extends Plugin {
                 return;
             }
             player.stop();
+            isPlayerActive = false;
+            updatePictureInPictureParams();
             call.resolve();
         });
     }
@@ -454,12 +1119,16 @@ public class Media3PlayerPlugin extends Plugin {
             return;
         }
 
+        Long passedSeekId = call.hasOption("seekId") ? call.getLong("seekId") : null;
+        final long seekId = passedSeekId != null ? passedSeekId : seekIdGenerator.incrementAndGet();
         final double posSec = position;
+
         runOnPlayerThread(() -> {
             if (player == null) {
                 call.reject("Player is not initialized.");
                 return;
             }
+
             long dur = player.getDuration();
             long targetMs = (long) Math.round(posSec * 1000.0);
 
@@ -469,8 +1138,33 @@ public class Media3PlayerPlugin extends Plugin {
                 targetMs = Math.max(0, targetMs);
             }
 
+            currentSeekId = seekId;
+            pendingSeekTargetMs = targetMs;
+            isSeekingActive = true;
+
+            Log.d("VIDORA_SEEK", "Seek request id=" + seekId + " target=" + targetMs + "ms (dur=" + dur + "ms, isSeekable=" + player.isCurrentMediaItemSeekable() + ")");
+
+            JSObject startData = new JSObject();
+            startData.put("seekId", seekId);
+            startData.put("targetPosition", targetMs / 1000.0);
+            notifyListeners("playbackSeekStarted", startData);
+
             player.seekTo(targetMs);
-            call.resolve();
+
+            // Watchdog fallback: in case onRenderedFirstFrame or discontinuity is delayed or skipped
+            final long watchdogSeekId = seekId;
+            if (playerHandler != null) {
+                playerHandler.postDelayed(() -> {
+                    if (isSeekingActive && currentSeekId == watchdogSeekId) {
+                        checkAndCompleteSeek();
+                    }
+                }, 1000L);
+            }
+
+            JSObject res = new JSObject();
+            res.put("seekId", seekId);
+            res.put("targetPosition", targetMs / 1000.0);
+            call.resolve(res);
         });
     }
 
@@ -488,6 +1182,71 @@ public class Media3PlayerPlugin extends Plugin {
             }
             call.resolve();
         });
+    }
+
+    @PluginMethod
+    public void getSystemMediaVolume(PluginCall call) {
+        try {
+            AudioManager audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager == null) {
+                call.reject("AudioManager not available");
+                return;
+            }
+            int current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int percentage = max > 0 ? Math.round(((float) current / (float) max) * 100f) : 0;
+
+            JSObject res = new JSObject();
+            res.put("currentVolume", current);
+            res.put("maxVolume", max);
+            res.put("percentage", percentage);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to get system media volume: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void setSystemMediaVolume(PluginCall call) {
+        try {
+            AudioManager audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager == null) {
+                call.reject("AudioManager not available");
+                return;
+            }
+            int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int targetVolume = current;
+
+            if (call.hasOption("percentage")) {
+                double pct = call.getDouble("percentage", 0.0);
+                pct = Math.max(0.0, Math.min(100.0, pct));
+                targetVolume = (int) Math.round((pct / 100.0) * max);
+            } else if (call.hasOption("volume")) {
+                double vol = call.getDouble("volume", (double) current);
+                if (vol >= 0.0 && vol <= 1.0 && max > 1) {
+                    targetVolume = (int) Math.round(vol * max);
+                } else {
+                    targetVolume = (int) Math.round(vol);
+                }
+            }
+
+            targetVolume = Math.max(0, Math.min(max, targetVolume));
+            if (targetVolume != current) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVolume, 0);
+            }
+
+            int actualCurrent = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int actualPercentage = max > 0 ? Math.round(((float) actualCurrent / (float) max) * 100f) : 0;
+
+            JSObject res = new JSObject();
+            res.put("currentVolume", actualCurrent);
+            res.put("maxVolume", max);
+            res.put("percentage", actualPercentage);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Failed to set system media volume: " + e.getMessage(), e);
+        }
     }
 
     @PluginMethod
@@ -538,11 +1297,19 @@ public class Media3PlayerPlugin extends Plugin {
 
     private void applyResizeMode() {
         if (playerView == null) return;
+        Activity act = getActivity();
+        if (pictureInPicture || (act != null && act.isInPictureInPictureMode())) {
+            playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            return;
+        }
         switch (currentResizeMode) {
             case "fill":
+            case "stretch":
+            case "16:9":
                 playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL);
                 break;
             case "zoom":
+            case "crop":
                 playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
                 break;
             case "fixed_width":
@@ -574,27 +1341,29 @@ public class Media3PlayerPlugin extends Plugin {
             try {
                 fullscreen = !fullscreen;
                 Window window = activity.getWindow();
-                if (fullscreen) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                if (window != null) {
+                    WindowInsetsControllerCompat insetsController =
+                        WindowCompat.getInsetsController(window, window.getDecorView());
+                    if (fullscreen) {
                         window.getAttributes().layoutInDisplayCutoutMode =
                             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                        if (insetsController != null) {
+                            insetsController.hide(WindowInsetsCompat.Type.systemBars());
+                            insetsController.setSystemBarsBehavior(
+                                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            );
+                            insetsController.setAppearanceLightStatusBars(false);
+                            insetsController.setAppearanceLightNavigationBars(false);
+                        }
+                        activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                    } else {
+                        if (insetsController != null) {
+                            insetsController.show(WindowInsetsCompat.Type.systemBars());
+                            insetsController.setAppearanceLightStatusBars(false);
+                            insetsController.setAppearanceLightNavigationBars(false);
+                        }
+                        activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                     }
-                    window.setNavigationBarColor(Color.BLACK);
-                    window.setStatusBarColor(Color.BLACK);
-                    View decorView = window.getDecorView();
-                    decorView.setSystemUiVisibility(
-                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-                    );
-                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-                } else {
-                    View decorView = window.getDecorView();
-                    decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
-                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                 }
 
                 JSObject data = new JSObject();
@@ -612,36 +1381,654 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void togglePictureInPicture(PluginCall call) {
+    public void setSystemBarsVisible(PluginCall call) {
+        Boolean visible = call.getBoolean("visible", true);
         Activity activity = getActivity();
         if (activity == null) {
-            call.reject("Activity is unavailable.");
+            call.resolve();
             return;
         }
-        if (Build.VERSION.SDK_INT < 26) {
-            call.reject("Picture-in-picture requires Android 8.0 or newer.");
+        activity.runOnUiThread(() -> {
+            try {
+                Window window = activity.getWindow();
+                if (window != null) {
+                    WindowInsetsControllerCompat insetsController =
+                        WindowCompat.getInsetsController(window, window.getDecorView());
+                    if (insetsController != null) {
+                        insetsController.setSystemBarsBehavior(
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        );
+                        if (Boolean.TRUE.equals(visible)) {
+                            insetsController.show(WindowInsetsCompat.Type.systemBars());
+                            insetsController.setAppearanceLightStatusBars(false);
+                            insetsController.setAppearanceLightNavigationBars(false);
+                        } else {
+                            insetsController.hide(WindowInsetsCompat.Type.systemBars());
+                        }
+                    }
+                }
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Failed to set system bars visibility: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    // =========================================================
+    // PICTURE-IN-PICTURE (PiP) COORDINATOR & CONTROLS
+    // =========================================================
+
+    public boolean canAutoEnterPiP() {
+        Activity activity = getActivity();
+        if (activity == null || !AndroidCompatibility.supportsAutoEnterPiP(activity)) {
+            return false;
+        }
+        if (activity.isInPictureInPictureMode()) {
+            return false;
+        }
+        boolean isPlayingOrStarting = player != null && (
+            player.isPlaying() ||
+            (player.getPlayWhenReady() &&
+             player.getPlaybackState() != Player.STATE_ENDED &&
+             player.getPlaybackState() != Player.STATE_IDLE)
+        );
+        return isPlayerActive &&
+               isPlayingOrStarting &&
+               currentMediaUri != null;
+    }
+
+    private int getGcd(int a, int b) {
+        return b == 0 ? a : getGcd(b, a % b);
+    }
+
+    private Rational getClampedVideoAspectRatio() {
+        int width = 16;
+        int height = 9;
+
+        if (player != null) {
+            VideoSize videoSize = player.getVideoSize();
+            if (videoSize.width > 0 && videoSize.height > 0) {
+                width = videoSize.width;
+                height = videoSize.height;
+            }
+        }
+
+        float ratio = (float) width / (float) height;
+        final float minRatio = 1f / 2.39f; // ~0.41841f
+        final float maxRatio = 2.39f;
+
+        if (ratio > maxRatio) {
+            return new Rational(239, 100);
+        } else if (ratio < minRatio) {
+            return new Rational(100, 239);
+        } else {
+            int gcd = getGcd(width, height);
+            if (gcd > 0) {
+                return new Rational(width / gcd, height / gcd);
+            }
+            return new Rational(width, height);
+        }
+    }
+
+    private List<RemoteAction> buildPipRemoteActions() {
+        Context context = getContext();
+        if (context == null) return null;
+
+        List<RemoteAction> actions = new ArrayList<>();
+
+        try {
+            // Previous Action
+            Intent prevIntent = new Intent(ACTION_PIP_CONTROL).putExtra(EXTRA_PIP_ACTION, PIP_ACTION_PREV);
+            prevIntent.setPackage(context.getPackageName());
+            PendingIntent prevPendingIntent = PendingIntent.getBroadcast(
+                context,
+                101,
+                prevIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            Icon prevIcon = Icon.createWithResource(context, android.R.drawable.ic_media_previous);
+            actions.add(new RemoteAction(prevIcon, "Previous", "Previous Video", prevPendingIntent));
+
+            // Play / Pause Action
+            boolean isPlaying = player != null && player.isPlaying();
+            if (isPlaying) {
+                Intent pauseIntent = new Intent(ACTION_PIP_CONTROL).putExtra(EXTRA_PIP_ACTION, PIP_ACTION_PAUSE);
+                pauseIntent.setPackage(context.getPackageName());
+                PendingIntent pausePendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    102,
+                    pauseIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                );
+                Icon pauseIcon = Icon.createWithResource(context, android.R.drawable.ic_media_pause);
+                actions.add(new RemoteAction(pauseIcon, "Pause", "Pause Playback", pausePendingIntent));
+            } else {
+                Intent playIntent = new Intent(ACTION_PIP_CONTROL).putExtra(EXTRA_PIP_ACTION, PIP_ACTION_PLAY);
+                playIntent.setPackage(context.getPackageName());
+                PendingIntent playPendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    103,
+                    playIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                );
+                Icon playIcon = Icon.createWithResource(context, android.R.drawable.ic_media_play);
+                actions.add(new RemoteAction(playIcon, "Play", "Resume Playback", playPendingIntent));
+            }
+
+            // Next Action
+            Intent nextIntent = new Intent(ACTION_PIP_CONTROL).putExtra(EXTRA_PIP_ACTION, PIP_ACTION_NEXT);
+            nextIntent.setPackage(context.getPackageName());
+            PendingIntent nextPendingIntent = PendingIntent.getBroadcast(
+                context,
+                104,
+                nextIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            Icon nextIcon = Icon.createWithResource(context, android.R.drawable.ic_media_next);
+            actions.add(new RemoteAction(nextIcon, "Next", "Next Video", nextPendingIntent));
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to build PiP actions: " + e.getMessage());
+        }
+
+        return actions;
+    }
+
+    private PictureInPictureParams buildPictureInPictureParams() {
+        if (!AndroidCompatibility.supportsPictureInPicture(getContext())) {
+            return null;
+        }
+
+        PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder();
+
+        Rational aspectRatio = getClampedVideoAspectRatio();
+        if (aspectRatio != null) {
+            builder.setAspectRatio(aspectRatio);
+        }
+
+        Activity activity = getActivity();
+        boolean inPip = activity != null && activity.isInPictureInPictureMode();
+
+        // Only set sourceRectHint when NOT already inside PiP
+        if (!inPip && playerView != null && playerView.isAttachedToWindow() && playerView.getWidth() > 0 && playerView.getHeight() > 0) {
+            Rect sourceRect = new Rect();
+            playerView.getGlobalVisibleRect(sourceRect);
+            if (!sourceRect.isEmpty()) {
+                builder.setSourceRectHint(sourceRect);
+            }
+        }
+
+        if (AndroidCompatibility.isAtLeastAndroid12()) {
+            builder.setAutoEnterEnabled(canAutoEnterPiP());
+            builder.setSeamlessResizeEnabled(true);
+        }
+
+        List<RemoteAction> actions = buildPipRemoteActions();
+        if (actions != null && !actions.isEmpty()) {
+            builder.setActions(actions);
+        }
+
+        return builder.build();
+    }
+
+    private void updatePictureInPictureParams() {
+        Activity activity = getActivity();
+        if (activity == null || !AndroidCompatibility.supportsPictureInPicture(activity)) return;
+
+        activity.runOnUiThread(() -> {
+            try {
+                PictureInPictureParams params = buildPictureInPictureParams();
+                if (params != null) {
+                    activity.setPictureInPictureParams(params);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "updatePictureInPictureParams: " + e.getMessage());
+            }
+        });
+    }
+
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode) {
+        this.pictureInPicture = isInPictureInPictureMode;
+        Activity activity = getActivity();
+        if (activity == null) return;
+
+        activity.runOnUiThread(() -> {
+            try {
+                if (playerView != null && playerView.getParent() instanceof ViewGroup) {
+                    ViewGroup parent = (ViewGroup) playerView.getParent();
+                    if (isInPictureInPictureMode) {
+                        // In PiP mode, configure PlayerView to occupy the complete PiP window
+                        ViewGroup.LayoutParams p = createLayoutParams(parent, 0, 0, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                        playerView.setLayoutParams(p);
+                        playerView.setScaleX(1.0f);
+                        playerView.setScaleY(1.0f);
+                        playerView.setVisibility(View.VISIBLE);
+                        // Put PlayerView on top of WebView so video is 100% visible,
+                        // while keeping WebView alive and active behind it for JS event delivery
+                        playerView.bringToFront();
+                        playerView.requestLayout();
+                    } else {
+                        // Exiting PiP mode: restore PlayerView to stored bounds and bring WebView back to front
+                        playerView.setScaleX(1.0f);
+                        playerView.setScaleY(1.0f);
+                        updatePlayerViewLayout(lastBoundsLeft, lastBoundsTop, lastBoundsWidth, lastBoundsHeight);
+                        if (getBridge() != null && getBridge().getWebView() != null) {
+                            getBridge().getWebView().bringToFront();
+                            getBridge().getWebView().setVisibility(View.VISIBLE);
+                        }
+                    }
+                }
+
+                JSObject data = new JSObject();
+                data.put("pip", isInPictureInPictureMode);
+                notifyListeners("pip", data);
+
+                updatePictureInPictureParams();
+            } catch (Exception e) {
+                Log.e(TAG, "Error in onPictureInPictureModeChanged", e);
+            }
+        });
+    }
+
+    public void onUserLeaveHint() {
+        Activity activity = getActivity();
+        if (activity == null) return;
+        if (canAutoEnterPiP()) {
+            activity.runOnUiThread(() -> {
+                enterPictureInPictureInternal(null);
+            });
+        }
+    }
+
+    private void enterPictureInPictureInternal(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            if (call != null) call.reject("Activity is unavailable.");
+            return;
+        }
+        if (!AndroidCompatibility.supportsPictureInPicture(activity)) {
+            if (call != null) call.reject("Picture-in-picture is not supported on this device.");
             return;
         }
 
         activity.runOnUiThread(() -> {
             try {
                 if (activity.isInPictureInPictureMode()) {
+                    if (call != null) {
+                        JSObject res = new JSObject();
+                        res.put("pip", true);
+                        res.put("success", true);
+                        call.resolve(res);
+                    }
+                    return;
+                }
+
+                PictureInPictureParams params = buildPictureInPictureParams();
+                boolean success = activity.enterPictureInPictureMode(params);
+                pictureInPicture = success;
+                if (success) {
+                    onPictureInPictureModeChanged(true);
+                }
+
+                if (call != null) {
+                    JSObject res = new JSObject();
+                    res.put("pip", success);
+                    res.put("success", success);
+                    call.resolve(res);
+                }
+            } catch (Exception error) {
+                Log.e(TAG, "enterPictureInPicture failed", error);
+                if (call != null) {
+                    call.reject("Picture-in-picture failed: " + error.getMessage(), error);
+                }
+            }
+        });
+    }
+
+    @PluginMethod
+    public void enterPictureInPicture(PluginCall call) {
+        enterPictureInPictureInternal(call);
+    }
+
+    @PluginMethod
+    public void isPictureInPictureSupported(PluginCall call) {
+        Activity activity = getActivity();
+        boolean supported = AndroidCompatibility.supportsPictureInPicture(activity);
+        JSObject res = new JSObject();
+        res.put("supported", supported);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void isInPictureInPictureMode(PluginCall call) {
+        Activity activity = getActivity();
+        boolean inPip = false;
+        if (activity != null) {
+            inPip = activity.isInPictureInPictureMode();
+        }
+        JSObject res = new JSObject();
+        res.put("pip", inPip);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void togglePictureInPicture(PluginCall call) {
+        enterPictureInPictureInternal(call);
+    }
+
+    // =========================================================
+    // VIDEO SCALE (PINCH ZOOM)
+    // =========================================================
+
+    @PluginMethod
+    public void setVideoScale(PluginCall call) {
+        Double scale = call.getDouble("scale", 1.0);
+        getActivity().runOnUiThread(() -> {
+            if (playerView != null) {
+                Activity act = getActivity();
+                boolean inPip = pictureInPicture || (act != null && act.isInPictureInPictureMode());
+                if (inPip) {
+                    playerView.setScaleX(1.0f);
+                    playerView.setScaleY(1.0f);
                     call.resolve();
                     return;
                 }
-                PictureInPictureParams params = new PictureInPictureParams.Builder().build();
-                activity.enterPictureInPictureMode(params);
-                pictureInPicture = true;
+                float s = (float) Math.max(0.5f, Math.min(5.0f, scale));
+                playerView.setScaleX(s);
+                playerView.setScaleY(s);
+            }
+            call.resolve();
+        });
+    }
 
-                JSObject data = new JSObject();
-                data.put("pip", true);
-                notifyListeners("pip", data);
+    // =========================================================
+    // SCREENSHOT CAPTURE (PixelCopy for SurfaceView + TextureView Fallback)
+    // =========================================================
 
-                JSObject result = new JSObject();
-                result.put("pip", true);
-                call.resolve(result);
+    @PluginMethod
+    public void captureScreenshot(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (playerView == null) {
+                    call.reject("Player view is not active.");
+                    return;
+                }
+                View videoSurface = playerView.getVideoSurfaceView();
+                if (videoSurface instanceof SurfaceView) {
+                    SurfaceView sv = (SurfaceView) videoSurface;
+                    int w = sv.getWidth();
+                    int h = sv.getHeight();
+                    if (w > 0 && h > 0) {
+                        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                        PixelCopy.request(sv, bitmap, copyResult -> {
+                            if (copyResult == PixelCopy.SUCCESS) {
+                                saveBitmapAndResolve(bitmap, call);
+                            } else {
+                                captureScreenshotFallback(call);
+                            }
+                        }, new Handler(Looper.getMainLooper()));
+                        return;
+                    }
+                }
+
+                captureScreenshotFallback(call);
             } catch (Exception error) {
-                call.reject("Picture-in-picture failed.", error);
+                Log.e(TAG, "Failed to capture screenshot.", error);
+                call.reject("Screenshot failed: " + error.getMessage(), error);
+            }
+        });
+    }
+
+    private void captureScreenshotFallback(PluginCall call) {
+        try {
+            if (playerView == null) {
+                call.reject("Player view is not active.");
+                return;
+            }
+            View videoSurface = playerView.getVideoSurfaceView();
+            Bitmap bitmap = null;
+            if (videoSurface instanceof TextureView) {
+                bitmap = ((TextureView) videoSurface).getBitmap();
+            }
+
+            if (bitmap == null && playerView.getWidth() > 0 && playerView.getHeight() > 0) {
+                bitmap = Bitmap.createBitmap(playerView.getWidth(), playerView.getHeight(), Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+                playerView.draw(canvas);
+            }
+
+            if (bitmap == null) {
+                call.reject("Failed to capture video frame.");
+                return;
+            }
+
+            saveBitmapAndResolve(bitmap, call);
+        } catch (Exception e) {
+            Log.e(TAG, "Screenshot fallback error", e);
+            call.reject("Screenshot failed: " + e.getMessage(), e);
+        }
+    }
+
+    private void saveBitmapAndResolve(Bitmap bitmap, PluginCall call) {
+        try {
+            String filename = "VIDORA_" + System.currentTimeMillis() + ".jpg";
+            File dir = new File(getContext().getExternalFilesDir(Environment.DIRECTORY_PICTURES), "VidoraPlayer");
+            if (!dir.exists()) dir.mkdirs();
+            File file = new File(dir, filename);
+            FileOutputStream out = new FileOutputStream(file);
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out);
+            out.flush();
+            out.close();
+
+            // Save to public gallery via MediaStore where possible
+            try {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
+                values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                if (AndroidCompatibility.isAtLeastAndroid10()) {
+                    values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/VidoraPlayer");
+                }
+                Uri uri = getContext().getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    OutputStream os = getContext().getContentResolver().openOutputStream(uri);
+                    if (os != null) {
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, os);
+                        os.close();
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "MediaStore gallery export warning: " + e.getMessage());
+            }
+
+            JSObject res = new JSObject();
+            res.put("success", true);
+            res.put("path", file.getAbsolutePath());
+            call.resolve(res);
+        } catch (Exception error) {
+            Log.e(TAG, "Failed to save screenshot bitmap.", error);
+            call.reject("Failed to save screenshot: " + error.getMessage(), error);
+        }
+    }
+
+    // =========================================================
+    // DECODER SWITCHING (HW / SW / HW+)
+    // =========================================================
+
+    private void captureFreezeFrame(Runnable onCaptured) {
+        Activity activity = getActivity();
+        if (activity == null || playerView == null || freezeFrameOverlay == null) {
+            if (onCaptured != null) onCaptured.run();
+            return;
+        }
+
+        activity.runOnUiThread(() -> {
+            try {
+                if (freezeFrameOverlay != null) {
+                    if ("fill".equals(currentResizeMode) || "stretch".equals(currentResizeMode) || "16:9".equals(currentResizeMode)) {
+                        freezeFrameOverlay.setScaleType(ImageView.ScaleType.FIT_XY);
+                    } else if ("zoom".equals(currentResizeMode) || "crop".equals(currentResizeMode)) {
+                        freezeFrameOverlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    } else {
+                        freezeFrameOverlay.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    }
+                }
+
+                View videoSurface = playerView.getVideoSurfaceView();
+                if (videoSurface instanceof SurfaceView && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    SurfaceView sv = (SurfaceView) videoSurface;
+                    int w = sv.getWidth();
+                    int h = sv.getHeight();
+                    if (w > 0 && h > 0) {
+                        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                        PixelCopy.request(sv, bmp, copyResult -> {
+                            if (copyResult == PixelCopy.SUCCESS && freezeFrameOverlay != null) {
+                                freezeFrameOverlay.setImageBitmap(bmp);
+                                freezeFrameOverlay.setVisibility(View.VISIBLE);
+                                freezeFrameOverlay.bringToFront();
+                            }
+                            if (onCaptured != null) onCaptured.run();
+                        }, new Handler(Looper.getMainLooper()));
+                        // Safeguard timeout to ensure overlay never gets stuck
+                        playerHandler.postDelayed(this::completeDecoderSwitchSafetyFallback, 2000);
+                        return;
+                    }
+                } else if (videoSurface instanceof TextureView) {
+                    Bitmap bmp = ((TextureView) videoSurface).getBitmap();
+                    if (bmp != null && freezeFrameOverlay != null) {
+                        freezeFrameOverlay.setImageBitmap(bmp);
+                        freezeFrameOverlay.setVisibility(View.VISIBLE);
+                        freezeFrameOverlay.bringToFront();
+                    }
+                    if (onCaptured != null) onCaptured.run();
+                    playerHandler.postDelayed(this::completeDecoderSwitchSafetyFallback, 2000);
+                    return;
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to capture freeze frame overlay", e);
+            }
+            if (onCaptured != null) onCaptured.run();
+        });
+    }
+
+    private void completeDecoderSwitchSafetyFallback() {
+        hideFreezeFrameOverlay();
+        if (isDecoderSwitching) {
+            isDecoderSwitching = false;
+            decoderSwitchTargetPositionMs = -1;
+            if (player != null) {
+                player.setVolume(currentVolume);
+            }
+            startPositionUpdates();
+        }
+    }
+
+    private void hideFreezeFrameOverlay() {
+        Activity activity = getActivity();
+        if (activity == null || freezeFrameOverlay == null) return;
+        activity.runOnUiThread(() -> {
+            if (freezeFrameOverlay != null && freezeFrameOverlay.getVisibility() != View.GONE) {
+                freezeFrameOverlay.setVisibility(View.GONE);
+                freezeFrameOverlay.setImageDrawable(null);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void setDecoderMode(PluginCall call) {
+        String mode = call.getString("mode", "HW");
+        String validMode = ("HW+".equalsIgnoreCase(mode) || "SW".equalsIgnoreCase(mode)) ? mode.toUpperCase() : "HW";
+        currentDecoderMode = validMode;
+        recoveryAttempts = 0;
+        if (currentMediaUri != null && player != null) {
+            runOnPlayerThread(() -> {
+                long curPos = Math.max(0, player.getCurrentPosition());
+                if (curPos <= 0 && lastSafePlaybackPositionMs > 0) {
+                    curPos = lastSafePlaybackPositionMs;
+                }
+                final long pos = curPos;
+                decoderSwitchTargetPositionMs = pos;
+                lastSafePlaybackPositionMs = pos;
+                long curDur = player.getDuration();
+                if (curDur > 0) {
+                    lastSafePlaybackDurationMs = curDur;
+                }
+                final boolean wasPlaying = player.isPlaying() || player.getPlayWhenReady();
+                isDecoderSwitching = true;
+
+                captureFreezeFrame(() -> {
+                    runOnPlayerThread(() -> {
+                        try {
+                            createPlayer(currentMediaUri, pos, wasPlaying);
+                            if (player != null) {
+                                player.setPlayWhenReady(wasPlaying);
+                                if (wasPlaying) {
+                                    player.play();
+                                }
+                            }
+                        } catch (Exception e) {
+                            Log.e(TAG, "Failed to switch decoder mode", e);
+                            completeDecoderSwitchSafetyFallback();
+                        }
+                        JSObject res = new JSObject();
+                        res.put("mode", currentDecoderMode);
+                        res.put("success", true);
+                        call.resolve(res);
+                        emitMediaInfoChanged();
+                    });
+                });
+            });
+        } else {
+            JSObject res = new JSObject();
+            res.put("mode", currentDecoderMode);
+            res.put("success", true);
+            call.resolve(res);
+        }
+    }
+
+    // =========================================================
+    // SAFE AREA INSETS (ANDROID 15 EDGE-TO-EDGE)
+    // =========================================================
+
+    @PluginMethod
+    public void getSafeArea(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            JSObject fallback = new JSObject();
+            fallback.put("top", 0);
+            fallback.put("bottom", 0);
+            fallback.put("left", 0);
+            fallback.put("right", 0);
+            call.resolve(fallback);
+            return;
+        }
+
+        activity.runOnUiThread(() -> {
+            try {
+                View decor = activity.getWindow().getDecorView();
+                WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(decor);
+                JSObject res = new JSObject();
+                float density = decor.getResources().getDisplayMetrics().density;
+                if (insets != null) {
+                    Insets bars = insets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                    );
+                    res.put("top", Math.round(bars.top / density));
+                    res.put("bottom", Math.round(bars.bottom / density));
+                    res.put("left", Math.round(bars.left / density));
+                    res.put("right", Math.round(bars.right / density));
+                } else {
+                    res.put("top", 0);
+                    res.put("bottom", 0);
+                    res.put("left", 0);
+                    res.put("right", 0);
+                }
+                call.resolve(res);
+            } catch (Exception e) {
+                JSObject fallback = new JSObject();
+                fallback.put("top", 0);
+                fallback.put("bottom", 0);
+                fallback.put("left", 0);
+                fallback.put("right", 0);
+                call.resolve(fallback);
             }
         });
     }
@@ -667,12 +2054,16 @@ public class Media3PlayerPlugin extends Plugin {
                         for (int i = 0; i < group.length; i++) {
                             Format format = group.getTrackFormat(i);
                             String language = format.language;
+                            String fullLanguage = resolveFullLanguage(language, format.label);
                             String label = format.label;
                             String name = "";
-                            if (label != null && !label.trim().isEmpty()) {
+                            boolean labelHasWebSpam = isWebSpamLabel(label);
+                            if (label != null && !label.trim().isEmpty() && !labelHasWebSpam) {
                                 name = label;
-                            } else if (language != null && !language.trim().isEmpty()) {
-                                name = language.toUpperCase(Locale.US);
+                            } else if (!fullLanguage.isEmpty()) {
+                                name = fullLanguage;
+                            } else if (label != null && !label.trim().isEmpty()) {
+                                name = cleanLabel(label);
                             } else {
                                 name = "Audio Track " + (index + 1);
                             }
@@ -682,7 +2073,8 @@ public class Media3PlayerPlugin extends Plugin {
                             trackObj.put("groupIndex", tracks.getGroups().indexOf(group));
                             trackObj.put("trackIndex", i);
                             trackObj.put("name", name);
-                            trackObj.put("language", language != null ? language : "und");
+                            trackObj.put("language", !fullLanguage.isEmpty() ? fullLanguage : (language != null ? language : "und"));
+                            trackObj.put("languageCode", language != null ? language : "und");
                             trackObj.put("channels", format.channelCount);
                             trackObj.put("channelsLabel", getChannelsLabel(format.channelCount));
                             trackObj.put("sampleRate", format.sampleRate);
@@ -719,17 +2111,24 @@ public class Media3PlayerPlugin extends Plugin {
         }
         runOnPlayerThread(() -> {
             try {
+                Tracks tracks = player.getCurrentTracks();
+                if (groupIndex < 0 || groupIndex >= tracks.getGroups().size()) {
+                    call.reject("Invalid groupIndex.");
+                    return;
+                }
                 player.setTrackSelectionParameters(
                     player.getTrackSelectionParameters()
                         .buildUpon()
                         .setOverrideForType(
                             new TrackSelectionOverride(
-                                player.getCurrentTracks().getGroups().get(groupIndex).getMediaTrackGroup(),
+                                tracks.getGroups().get(groupIndex).getMediaTrackGroup(),
                                 trackIndex
                             )
                         )
                         .build()
                 );
+                sendState();
+                emitMediaInfoChanged();
                 call.resolve();
             } catch (Exception e) {
                 call.reject("Failed to select audio track: " + e.getMessage(), e);
@@ -754,10 +2153,13 @@ public class Media3PlayerPlugin extends Plugin {
                         for (int i = 0; i < group.length; i++) {
                             Format format = group.getTrackFormat(i);
                             String language = format.language;
+                            String fullLanguage = resolveFullLanguage(language, format.label);
                             String label = format.label;
                             String name = "";
                             if (label != null && !label.trim().isEmpty()) {
                                 name = label;
+                            } else if (!fullLanguage.isEmpty()) {
+                                name = fullLanguage;
                             } else if (language != null && !language.trim().isEmpty()) {
                                 name = language.toUpperCase(Locale.US);
                             } else {
@@ -769,7 +2171,8 @@ public class Media3PlayerPlugin extends Plugin {
                             trackObj.put("groupIndex", tracks.getGroups().indexOf(group));
                             trackObj.put("trackIndex", i);
                             trackObj.put("name", name);
-                            trackObj.put("language", language != null ? language : "und");
+                            trackObj.put("language", !fullLanguage.isEmpty() ? fullLanguage : (language != null ? language : "und"));
+                            trackObj.put("languageCode", language != null ? language : "und");
                             trackObj.put("format", getCleanSubtitleFormat(format.sampleMimeType));
                             trackObj.put("isEmbedded", true);
                             trackObj.put("isSelected", group.isTrackSelected(i));
@@ -813,10 +2216,169 @@ public class Media3PlayerPlugin extends Plugin {
                     );
                 }
                 player.setTrackSelectionParameters(builder.build());
+                sendState();
+                emitMediaInfoChanged();
                 call.resolve();
             } catch (Exception e) {
                 call.reject("Failed to select subtitle track: " + e.getMessage(), e);
             }
+        });
+    }
+
+    // =========================================================
+    // EQUALIZER & AUDIO FX CONTROLS
+    // =========================================================
+
+    @PluginMethod
+    public void getEqualizer(PluginCall call) {
+        JSObject result = new JSObject();
+        if (equalizer == null) {
+            result.put("supported", false);
+            result.put("enabled", false);
+            result.put("currentPreset", 0);
+            result.put("presets", new JSArray());
+            result.put("bands", new JSArray());
+            result.put("bassBoost", 0);
+            call.resolve(result);
+            return;
+        }
+        try {
+            result.put("supported", true);
+            result.put("enabled", equalizer.getEnabled());
+            result.put("currentPreset", (int) equalizer.getCurrentPreset());
+
+            JSArray presetsArr = new JSArray();
+            short numPresets = equalizer.getNumberOfPresets();
+            for (short i = 0; i < numPresets; i++) {
+                presetsArr.put(equalizer.getPresetName(i));
+            }
+            result.put("presets", presetsArr);
+
+            short numBands = equalizer.getNumberOfBands();
+            result.put("numBands", (int) numBands);
+            short[] bandLevelRange = equalizer.getBandLevelRange();
+            result.put("minBandLevel", (int) bandLevelRange[0]);
+            result.put("maxBandLevel", (int) bandLevelRange[1]);
+
+            JSArray bandsArr = new JSArray();
+            for (short i = 0; i < numBands; i++) {
+                JSObject bandObj = new JSObject();
+                bandObj.put("index", (int) i);
+                bandObj.put("centerFreq", equalizer.getCenterFreq(i) / 1000); // Hz
+                bandObj.put("level", (int) equalizer.getBandLevel(i));
+                bandsArr.put(bandObj);
+            }
+            result.put("bands", bandsArr);
+
+            int bassStrength = 0;
+            if (bassBoost != null && bassBoost.getStrengthSupported()) {
+                bassStrength = bassBoost.getRoundedStrength();
+            }
+            result.put("bassBoost", bassStrength);
+
+            call.resolve(result);
+        } catch (Exception e) {
+            JSObject fallback = new JSObject();
+            fallback.put("supported", false);
+            fallback.put("enabled", false);
+            fallback.put("presets", new JSArray());
+            fallback.put("bands", new JSArray());
+            fallback.put("bassBoost", 0);
+            call.resolve(fallback);
+        }
+    }
+
+    @PluginMethod
+    public void setEqualizerEnabled(PluginCall call) {
+        Boolean enabled = call.getBoolean("enabled", true);
+        equalizerEnabled = Boolean.TRUE.equals(enabled);
+        if (equalizer != null) {
+            try {
+                equalizer.setEnabled(equalizerEnabled);
+                if (bassBoost != null && bassBoost.getStrengthSupported()) {
+                    bassBoost.setEnabled(equalizerEnabled);
+                }
+            } catch (Exception ignored) {}
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setEqualizerPreset(PluginCall call) {
+        Integer preset = call.getInt("preset");
+        if (preset == null) {
+            call.reject("Preset index is required.");
+            return;
+        }
+        currentEqualizerPreset = preset.shortValue();
+        if (equalizer != null) {
+            try {
+                if (currentEqualizerPreset >= 0 && currentEqualizerPreset < equalizer.getNumberOfPresets()) {
+                    equalizer.usePreset(currentEqualizerPreset);
+                }
+            } catch (Exception ignored) {}
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setEqualizerBand(PluginCall call) {
+        Integer band = call.getInt("band");
+        Integer level = call.getInt("level");
+        if (band == null || level == null) {
+            call.reject("Band and level are required.");
+            return;
+        }
+        if (equalizer != null) {
+            try {
+                equalizer.setBandLevel(band.shortValue(), level.shortValue());
+            } catch (Exception ignored) {}
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setBassBoost(PluginCall call) {
+        Integer strength = call.getInt("strength", 0);
+        currentBassBoostStrength = Math.max(0, Math.min(1000, strength));
+        if (bassBoost != null && bassBoost.getStrengthSupported()) {
+            try {
+                bassBoost.setStrength((short) currentBassBoostStrength);
+            } catch (Exception ignored) {}
+        }
+        call.resolve();
+    }
+
+    // =========================================================
+    // SCREEN ORIENTATION
+    // =========================================================
+
+    @PluginMethod
+    public void setOrientation(PluginCall call) {
+        String orientation = call.getString("orientation", "auto");
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            switch (orientation) {
+                case "landscape":
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                    break;
+                case "sensor_landscape":
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                    break;
+                case "portrait":
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                    break;
+                case "auto":
+                case "sensor":
+                default:
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+                    break;
+            }
+            call.resolve();
         });
     }
 
@@ -973,10 +2535,23 @@ public class Media3PlayerPlugin extends Plugin {
             if (group.getType() == C.TRACK_TYPE_AUDIO) {
                 for (int i = 0; i < group.length; i++) {
                     Format fmt = group.getTrackFormat(i);
+                    String fullLang = resolveFullLanguage(fmt.language, fmt.label);
+                    boolean labelHasWebSpam = isWebSpamLabel(fmt.label);
+                    String cleanName = "";
+                    if (fmt.label != null && !fmt.label.trim().isEmpty() && !labelHasWebSpam) {
+                        cleanName = fmt.label;
+                    } else if (!fullLang.isEmpty()) {
+                        cleanName = fullLang;
+                    } else if (fmt.label != null && !fmt.label.trim().isEmpty()) {
+                        cleanName = cleanLabel(fmt.label);
+                    } else {
+                        cleanName = "Audio " + (aIndex + 1);
+                    }
                     JSObject t = new JSObject();
                     t.put("index", aIndex);
-                    t.put("name", fmt.label != null && !fmt.label.isEmpty() ? fmt.label : (fmt.language != null ? fmt.language.toUpperCase(Locale.US) : "Audio " + (aIndex + 1)));
-                    t.put("language", fmt.language != null ? fmt.language : "und");
+                    t.put("name", cleanName);
+                    t.put("language", !fullLang.isEmpty() ? fullLang : (fmt.language != null ? fmt.language : "und"));
+                    t.put("languageCode", fmt.language != null ? fmt.language : "und");
                     t.put("channels", fmt.channelCount);
                     t.put("channelsLabel", getChannelsLabel(fmt.channelCount));
                     t.put("sampleRate", fmt.sampleRate);
@@ -1004,7 +2579,18 @@ public class Media3PlayerPlugin extends Plugin {
 
         info.put("audioTracks", audioTracksArray);
         info.put("subtitleTracks", subtitleTracksArray);
-        info.put("decoder", "Hardware Accelerated (MediaCodec)");
+        info.put("decoderMode", currentDecoderMode);
+        if ("SW".equalsIgnoreCase(currentDecoderMode)) {
+            info.put("decoder", "Software (FFmpeg libavcodec Engine)");
+        } else if ("HW+".equalsIgnoreCase(currentDecoderMode)) {
+            info.put("decoder", "Hardware+ (Async MediaCodec + FFmpeg Fallback)");
+        } else {
+            info.put("decoder", "Hardware Accelerated (MediaCodec + FFmpeg Fallback)");
+        }
+
+        if (smartMuxManager != null) {
+            info.put("smartMux", smartMuxManager.getStatusAsJSObject());
+        }
 
         return info;
     }
@@ -1012,6 +2598,111 @@ public class Media3PlayerPlugin extends Plugin {
     // =========================================================
     // HELPER FORMATTERS
     // =========================================================
+
+    private boolean isWebSpamLabel(String label) {
+        if (label == null || label.trim().isEmpty()) return false;
+        String lower = label.toLowerCase(Locale.ROOT);
+        return lower.matches(".*\\b[a-z0-9_-]+\\.(ag|com|net|org|in|me|cc|to|is|xyz|site|vip|pro|tv|co|info|biz|top|club|link|live|fun|guru|download|film|movie|press|zone)\\b.*")
+            || lower.contains("www.") || lower.contains("http://") || lower.contains("https://")
+            || lower.contains("hdhub4u") || lower.contains("vegamovies") || lower.contains("bolly4u")
+            || lower.contains("tamilrockers") || lower.contains("1xbet") || lower.contains("katmoviehd")
+            || lower.contains("moviesflix") || lower.contains("cinemavilla") || lower.contains("pagalworld");
+    }
+
+    private String cleanLabel(String label) {
+        if (label == null) return "";
+        String cleaned = label.replaceAll("(?i)https?://\\S+|www\\.\\S+", "")
+            .replaceAll("(?i)\\b[a-z0-9_-]+\\.(ag|com|net|org|in|me|cc|to|is|xyz|site|vip|pro|tv|co|info|biz|top|club|link|live|fun|guru|download|film|movie|press|zone)\\b", "")
+            .replaceAll("(?i)\\[[^\\]]*\\]|\\([^\\)]*\\)", " ")
+            .replaceAll("[_.-]+", " ")
+            .replaceAll("\\s+", " ")
+            .trim();
+        return cleaned.isEmpty() ? label : cleaned;
+    }
+
+    private String resolveFullLanguage(String code, String label) {
+        if (code != null && !code.trim().isEmpty() && !"und".equalsIgnoreCase(code.trim())) {
+            String clean = code.trim().toLowerCase(Locale.ROOT);
+            switch (clean) {
+                case "hi": case "hin": return "Hindi";
+                case "ta": case "tam": return "Tamil";
+                case "te": case "tel": return "Telugu";
+                case "en": case "eng": return "English";
+                case "ml": case "mal": return "Malayalam";
+                case "kn": case "kan": return "Kannada";
+                case "bn": case "ben": return "Bengali";
+                case "mr": case "mar": return "Marathi";
+                case "pa": case "pan": return "Punjabi";
+                case "gu": case "guj": return "Gujarati";
+                case "ur": case "urd": return "Urdu";
+                case "bho": return "Bhojpuri";
+                case "or": case "ori": return "Odia";
+                case "as": case "asm": return "Assamese";
+                case "sa": case "san": return "Sanskrit";
+                case "ne": case "nep": return "Nepali";
+                case "si": case "sin": return "Sinhala";
+                case "es": case "spa": return "Spanish";
+                case "fr": case "fre": case "fra": return "French";
+                case "de": case "ger": case "deu": return "German";
+                case "it": case "ita": return "Italian";
+                case "pt": case "por": return "Portuguese";
+                case "ru": case "rus": return "Russian";
+                case "ja": case "jpn": return "Japanese";
+                case "ko": case "kor": return "Korean";
+                case "zh": case "chi": case "zho": return "Chinese";
+                case "ar": case "ara": return "Arabic";
+                case "fa": case "per": case "fas": return "Persian";
+                case "tr": case "tur": return "Turkish";
+                case "vi": case "vie": return "Vietnamese";
+                case "th": case "tha": return "Thai";
+                case "id": case "ind": return "Indonesian";
+                case "ms": case "may": case "msa": return "Malay";
+                case "sv": case "swe": return "Swedish";
+                case "nl": case "nld": return "Dutch";
+                case "pl": case "pol": return "Polish";
+                case "el": case "ell": return "Greek";
+                case "he": case "heb": return "Hebrew";
+                case "uk": case "ukr": return "Ukrainian";
+            }
+
+            try {
+                Locale loc = new Locale(clean);
+                String display = loc.getDisplayLanguage(Locale.ENGLISH);
+                if (display != null && !display.trim().isEmpty() && !display.equalsIgnoreCase(clean)) {
+                    return display.substring(0, 1).toUpperCase(Locale.ENGLISH) + display.substring(1);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        // Fallback: check if label contains a known language name
+        if (label != null && !label.trim().isEmpty()) {
+            String lower = label.trim().toLowerCase(Locale.ROOT);
+            if (lower.contains("hindi") || lower.contains("hin")) return "Hindi";
+            if (lower.contains("tamil") || lower.contains("tam")) return "Tamil";
+            if (lower.contains("telugu") || lower.contains("tel")) return "Telugu";
+            if (lower.contains("english") || lower.contains("eng")) return "English";
+            if (lower.contains("malayalam") || lower.contains("mal")) return "Malayalam";
+            if (lower.contains("kannada") || lower.contains("kan")) return "Kannada";
+            if (lower.contains("bengali") || lower.contains("ben")) return "Bengali";
+            if (lower.contains("marathi") || lower.contains("mar")) return "Marathi";
+            if (lower.contains("punjabi") || lower.contains("pan")) return "Punjabi";
+            if (lower.contains("gujarati") || lower.contains("guj")) return "Gujarati";
+            if (lower.contains("urdu") || lower.contains("urd")) return "Urdu";
+            if (lower.contains("bhojpuri")) return "Bhojpuri";
+            if (lower.contains("odia") || lower.contains("oriya")) return "Odia";
+            if (lower.contains("assamese")) return "Assamese";
+            if (lower.contains("spanish") || lower.contains("esp")) return "Spanish";
+            if (lower.contains("french") || lower.contains("fra")) return "French";
+            if (lower.contains("german") || lower.contains("deu")) return "German";
+            if (lower.contains("japanese") || lower.contains("jpn")) return "Japanese";
+            if (lower.contains("korean") || lower.contains("kor")) return "Korean";
+            if (lower.contains("chinese") || lower.contains("zho")) return "Chinese";
+            if (lower.contains("russian") || lower.contains("rus")) return "Russian";
+            if (lower.contains("arabic") || lower.contains("ara")) return "Arabic";
+        }
+
+        return (code != null && !code.trim().isEmpty() && !"und".equalsIgnoreCase(code.trim())) ? code.toUpperCase(Locale.ROOT) : "";
+    }
 
     private String detectContainer(Uri uri, Format format) {
         if (uri != null) {
@@ -1203,6 +2894,19 @@ public class Media3PlayerPlugin extends Plugin {
         long duration = player.getDuration();
         long position = player.getCurrentPosition();
 
+        if (isDecoderSwitching && decoderSwitchTargetPositionMs > 0) {
+            if (position < decoderSwitchTargetPositionMs - 500) {
+                position = decoderSwitchTargetPositionMs;
+            }
+        } else if (isDecoderSwitching && position <= 0 && lastSafePlaybackPositionMs > 0) {
+            position = lastSafePlaybackPositionMs;
+        }
+
+        if (duration <= 0 && lastSafePlaybackDurationMs > 0) {
+            duration = lastSafePlaybackDurationMs;
+        } else if (duration > 0) {
+            lastSafePlaybackDurationMs = duration;
+        }
         if (duration < 0) duration = 0;
         if (position < 0) position = 0;
 
@@ -1223,6 +2927,155 @@ public class Media3PlayerPlugin extends Plugin {
         if (player == null) return;
         JSObject state = createState();
         notifyListeners("state", state);
+    }
+
+    private void checkAndCompleteSeek() {
+        if (isSeekingActive && player != null) {
+            isSeekingActive = false;
+            long pos = player.getCurrentPosition();
+            long dur = player.getDuration();
+            lastSafePlaybackPositionMs = pos;
+            Log.d("VIDORA_SEEK", "Seek completed: id=" + currentSeekId + ", resolvedPos=" + pos + "ms");
+            JSObject data = new JSObject();
+            data.put("seekId", currentSeekId);
+            data.put("position", pos / 1000.0);
+            data.put("duration", dur > 0 ? dur / 1000.0 : 0);
+            notifyListeners("playbackSeekCompleted", data);
+            sendState();
+        }
+    }
+
+    private void emitPlaybackStateChanged(int playbackState) {
+        if (player == null) return;
+        String stateName;
+        switch (playbackState) {
+            case Player.STATE_IDLE: stateName = "IDLE"; break;
+            case Player.STATE_BUFFERING: stateName = "BUFFERING"; break;
+            case Player.STATE_READY: stateName = "READY"; break;
+            case Player.STATE_ENDED: stateName = "ENDED"; break;
+            default: stateName = "UNKNOWN"; break;
+        }
+        JSObject data = new JSObject();
+        data.put("playbackState", playbackState);
+        data.put("stateName", stateName);
+        data.put("isPlaying", player.isPlaying());
+        long pos = player.getCurrentPosition();
+        if (isDecoderSwitching && decoderSwitchTargetPositionMs > 0) {
+            if (pos < decoderSwitchTargetPositionMs - 500) {
+                pos = decoderSwitchTargetPositionMs;
+            }
+        } else if (isDecoderSwitching && pos <= 0 && lastSafePlaybackPositionMs > 0) {
+            pos = lastSafePlaybackPositionMs;
+        }
+        long dur = player.getDuration();
+        if (dur <= 0 && lastSafePlaybackDurationMs > 0) {
+            dur = lastSafePlaybackDurationMs;
+        } else if (dur > 0) {
+            lastSafePlaybackDurationMs = dur;
+        }
+        data.put("position", pos / 1000.0);
+        data.put("duration", dur > 0 ? dur / 1000.0 : 0);
+        notifyListeners("playbackStateChanged", data);
+    }
+
+    private void handlePlaybackError(@NonNull PlaybackException error) {
+        Log.e("VIDORA_PLAYBACK", "Playback error: " + error.getMessage() + " [code=" + error.errorCode + " " + error.getErrorCodeName() + "]", error);
+
+        boolean isDecoderError = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+            || error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+            || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+            || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
+            || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED;
+        Throwable cause = error.getCause();
+        if (!isDecoderError && cause != null) {
+            String causeName = cause.getClass().getName();
+            String causeMsg = cause.getMessage() != null ? cause.getMessage().toLowerCase() : "";
+            if (causeName.contains("Decoder") || causeName.contains("Codec")
+                || causeMsg.contains("decoder") || causeMsg.contains("codec")
+                || causeMsg.contains("unsupported") || causeMsg.contains("exceeds")
+                || causeMsg.contains("capabilities")) {
+                isDecoderError = true;
+            }
+        }
+        boolean isAudioSinkError = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
+            || error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED;
+        boolean isTransient = error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+            || error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW;
+        boolean isParsingError = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+            || error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+            || error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
+            || error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED;
+        boolean isRuntimeCheckError = error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK;
+
+        boolean canRecover = (isDecoderError || isAudioSinkError || isTransient || isParsingError || isRuntimeCheckError) && recoveryAttempts < MAX_RECOVERY_ATTEMPTS;
+
+        if (canRecover && currentMediaUri != null) {
+            recoveryAttempts++;
+            long resumePositionMs = Math.max(0, lastSafePlaybackPositionMs);
+            // Requirement 2: when any video that does not support playable on HW, automatically select SW based on video and start video playing
+            boolean shouldResumePlay = wasPlayingBeforeError 
+                || (player != null && (player.isPlaying() || player.getPlayWhenReady()))
+                || resumePositionMs == 0;
+
+            Log.w("VIDORA_RECOVERY", "Attempting automatic recovery " + recoveryAttempts + "/" + MAX_RECOVERY_ATTEMPTS
+                + " at " + resumePositionMs + "ms. Decoder mode: " + currentDecoderMode);
+
+            if (isDecoderError) {
+                currentDecoderMode = "SW";
+            }
+
+            JSObject recoveringData = new JSObject();
+            recoveringData.put("attempt", recoveryAttempts);
+            recoveringData.put("maxAttempts", MAX_RECOVERY_ATTEMPTS);
+            recoveringData.put("decoderMode", currentDecoderMode);
+            notifyListeners("playbackRecovering", recoveringData);
+
+            playerHandler.post(() -> {
+                try {
+                    createPlayer(currentMediaUri, resumePositionMs, shouldResumePlay);
+                    if (player != null) {
+                        player.setPlayWhenReady(shouldResumePlay);
+                        if (shouldResumePlay) {
+                            player.play();
+                        }
+                    }
+                } catch (Exception recError) {
+                    Log.e("VIDORA_RECOVERY", "Automatic recovery failed", recError);
+                    emitUnrecoverableError(error);
+                }
+            });
+        } else {
+            emitUnrecoverableError(error);
+        }
+    }
+
+    private void emitUnrecoverableError(PlaybackException error) {
+        JSObject data = new JSObject();
+        data.put("message", error.getMessage());
+        data.put("errorCode", error.errorCode);
+        data.put("errorName", error.getErrorCodeName());
+        data.put("isRecoverable", false);
+        notifyListeners("error", data);
+    }
+
+    private boolean validateUriAccessible(Context context, Uri uri) {
+        if (uri == null) return false;
+        String scheme = uri.getScheme();
+        if ("content".equalsIgnoreCase(scheme)) {
+            try (AssetFileDescriptor afd = context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                return afd != null;
+            } catch (Exception e) {
+                Log.w("VIDORA_PLAYBACK", "Content URI validation check: " + uri + " (" + e.getMessage() + ")");
+                return false;
+            }
+        } else if ("file".equalsIgnoreCase(scheme)) {
+            String path = uri.getPath();
+            if (path != null) {
+                File f = new File(path);
+                return f.exists() && f.canRead();
+            }
+        }
+        return true;
     }
 
     private void startPositionUpdates() {
@@ -1247,6 +3100,11 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     private Uri resolveMediaUri(String uriString) {
+        if (uriString == null || uriString.trim().isEmpty()) {
+            return Uri.EMPTY;
+        }
+        uriString = uriString.trim();
+
         if (uriString.startsWith("content://")) {
             return Uri.parse(uriString);
         }
@@ -1254,13 +3112,19 @@ public class Media3PlayerPlugin extends Plugin {
         String marker = "/media/external/video/media/";
         int index = uriString.indexOf(marker);
         if (index >= 0) {
-            String idString = uriString.substring(index + marker.length());
-            int slash = idString.indexOf('/');
-            if (slash >= 0) {
-                idString = idString.substring(0, slash);
-            }
-            long mediaId = Long.parseLong(idString);
-            return Uri.withAppendedPath(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, String.valueOf(mediaId));
+            try {
+                String idString = uriString.substring(index + marker.length());
+                int slash = idString.indexOf('/');
+                if (slash >= 0) {
+                    idString = idString.substring(0, slash);
+                }
+                long mediaId = Long.parseLong(idString);
+                return Uri.withAppendedPath(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, String.valueOf(mediaId));
+            } catch (Exception ignored) {}
+        }
+
+        if (uriString.startsWith("/")) {
+            return Uri.fromFile(new File(uriString));
         }
 
         return Uri.parse(uriString);
@@ -1268,18 +3132,151 @@ public class Media3PlayerPlugin extends Plugin {
 
     private void releasePlayerInternal() {
         if (playerView != null) {
-            getActivity().runOnUiThread(() -> {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
                 playerView.setPlayer(null);
-            });
+            } else {
+                getActivity().runOnUiThread(() -> {
+                    if (playerView != null) {
+                        playerView.setPlayer(null);
+                    }
+                });
+            }
         }
         if (player == null) return;
         try {
             player.stop();
+            player.clearMediaItems();
         } catch (Exception error) {
             Log.w(TAG, "Player stop failed.", error);
         }
         player.release();
         player = null;
+    }
+
+    // =========================================================
+    // VIDEO FRAME BRIGHTNESS
+    // =========================================================
+
+    private void ensureVideoBrightnessOverlay() {
+        if (playerView == null) return;
+        Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            try {
+                if (playerView == null) return;
+
+                View videoSurface = playerView.getVideoSurfaceView();
+                ViewGroup targetParent = null;
+                if (videoSurface != null && videoSurface.getParent() instanceof ViewGroup) {
+                    targetParent = (ViewGroup) videoSurface.getParent();
+                }
+                if (targetParent == null) {
+                    int contentFrameId = getContext().getResources().getIdentifier("exo_content_frame", "id", getContext().getPackageName());
+                    if (contentFrameId != 0) {
+                        targetParent = playerView.findViewById(contentFrameId);
+                    }
+                }
+                if (targetParent == null) {
+                    targetParent = playerView;
+                }
+
+                if (videoBrightnessOverlay != null && videoBrightnessOverlay.getParent() == targetParent) {
+                    applyVideoBrightness();
+                    return;
+                }
+
+                if (videoBrightnessOverlay == null) {
+                    videoBrightnessOverlay = new View(getContext());
+                    videoBrightnessOverlay.setBackgroundColor(Color.BLACK);
+                    videoBrightnessOverlay.setFocusable(false);
+                    videoBrightnessOverlay.setClickable(false);
+                } else if (videoBrightnessOverlay.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) videoBrightnessOverlay.getParent()).removeView(videoBrightnessOverlay);
+                }
+
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                );
+                targetParent.addView(videoBrightnessOverlay, lp);
+                applyVideoBrightness();
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to setup video brightness overlay: " + e.getMessage());
+            }
+        });
+    }
+
+    private void applyVideoBrightness() {
+        if (videoBrightnessOverlay == null) return;
+        float b = Math.max(0.01f, Math.min(1.0f, currentVideoBrightness));
+        float alpha = 1.0f - b;
+        if (alpha <= 0.001f) {
+            videoBrightnessOverlay.setVisibility(View.GONE);
+            videoBrightnessOverlay.setAlpha(0.0f);
+        } else {
+            videoBrightnessOverlay.setVisibility(View.VISIBLE);
+            videoBrightnessOverlay.setAlpha(alpha);
+        }
+    }
+
+    @PluginMethod
+    public void setScreenBrightness(PluginCall call) {
+        Double brightness = call.getDouble("brightness");
+        if (brightness == null) {
+            call.reject("Brightness value is required");
+            return;
+        }
+        currentVideoBrightness = (float) Math.max(0.01, Math.min(1.0, brightness));
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity is null");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                // Ensure physical display backlight is NEVER modified (preserve system brightness)
+                Window window = activity.getWindow();
+                if (window != null) {
+                    WindowManager.LayoutParams layout = window.getAttributes();
+                    if (layout.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+                        layout.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                        window.setAttributes(layout);
+                    }
+                }
+                if (videoBrightnessOverlay == null || videoBrightnessOverlay.getParent() == null) {
+                    ensureVideoBrightnessOverlay();
+                } else {
+                    applyVideoBrightness();
+                }
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Failed to set video brightness: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void resetScreenBrightness(PluginCall call) {
+        currentVideoBrightness = 1.0f;
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                Window window = activity.getWindow();
+                if (window != null) {
+                    WindowManager.LayoutParams layout = window.getAttributes();
+                    layout.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                    window.setAttributes(layout);
+                }
+                applyVideoBrightness();
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Failed to reset video brightness: " + e.getMessage());
+            }
+        });
     }
 
     @Override
@@ -1300,6 +3297,18 @@ public class Media3PlayerPlugin extends Plugin {
         Activity activity = getActivity();
         if (activity != null) {
             activity.runOnUiThread(() -> {
+                try {
+                    Window window = activity.getWindow();
+                    if (window != null) {
+                        WindowManager.LayoutParams layout = window.getAttributes();
+                        layout.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                        window.setAttributes(layout);
+                    }
+                } catch (Exception ignored) {}
+                if (videoBrightnessOverlay != null && videoBrightnessOverlay.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) videoBrightnessOverlay.getParent()).removeView(videoBrightnessOverlay);
+                }
+                videoBrightnessOverlay = null;
                 if (playerView != null && playerView.getParent() instanceof ViewGroup) {
                     ViewGroup parent = (ViewGroup) playerView.getParent();
                     parent.removeView(playerView);
@@ -1319,6 +3328,71 @@ public class Media3PlayerPlugin extends Plugin {
         }
         playerHandler = null;
         playerThread = null;
+        if (volumeReceiver != null) {
+            try {
+                getContext().unregisterReceiver(volumeReceiver);
+            } catch (Exception ignored) {}
+            volumeReceiver = null;
+        }
+        if (pipReceiver != null) {
+            try {
+                getContext().unregisterReceiver(pipReceiver);
+            } catch (Exception ignored) {}
+            pipReceiver = null;
+        }
+        if (instance == this) {
+            instance = null;
+        }
         super.handleOnDestroy();
+    }
+
+    private void checkAndTriggerSmartMux(@NonNull Tracks tracks) {
+        if (smartMuxManager == null || currentMediaSourceFactory == null) return;
+        boolean hasVideo = false;
+        boolean hasAudio = false;
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() == C.TRACK_TYPE_VIDEO && group.length > 0) {
+                hasVideo = true;
+            } else if (group.getType() == C.TRACK_TYPE_AUDIO && group.length > 0) {
+                hasAudio = true;
+            }
+        }
+        if (hasVideo && !hasAudio) {
+            smartMuxManager.handleVideoOnlyDetected(currentMediaSourceFactory);
+        } else if (hasVideo && hasAudio) {
+            smartMuxManager.onNormalMediaDetected();
+        }
+    }
+
+    @PluginMethod
+    public void getSmartMuxStatus(PluginCall call) {
+        if (smartMuxManager != null) {
+            call.resolve(smartMuxManager.getStatusAsJSObject());
+        } else {
+            JSObject obj = new JSObject();
+            obj.put("state", "NOT_REQUIRED");
+            obj.put("isPaired", false);
+            call.resolve(obj);
+        }
+    }
+
+    @PluginMethod
+    public void confirmSmartMux(PluginCall call) {
+        if (smartMuxManager != null && currentMediaSourceFactory != null) {
+            smartMuxManager.confirmPendingPairing(currentMediaSourceFactory);
+            call.resolve(smartMuxManager.getStatusAsJSObject());
+        } else {
+            call.reject("SmartMux not available or player not ready.");
+        }
+    }
+
+    @PluginMethod
+    public void playSilently(PluginCall call) {
+        if (smartMuxManager != null) {
+            smartMuxManager.playSilently();
+            call.resolve();
+        } else {
+            call.resolve();
+        }
     }
 }

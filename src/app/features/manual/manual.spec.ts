@@ -31,17 +31,17 @@ describe('Manual Component', () => {
   });
 
   it('should allow text size zoom increase and decrease', () => {
-    const initial = component.documentZoom();
-    component.zoomIn();
-    expect(component.documentZoom()).toBeGreaterThan(initial);
-    component.zoomOut();
-    expect(component.documentZoom()).toBe(initial);
+    const initial = component.simZoom();
+    component.stepSimZoom(0.25);
+    expect(component.simZoom()).toBeGreaterThan(initial);
+    component.stepSimZoom(-0.25);
+    expect(component.simZoom()).toBe(initial);
   });
 
   it('should reset document zoom to 100', () => {
-    component.zoomIn();
-    component.resetZoom();
-    expect(component.documentZoom()).toBe(100);
+    component.stepSimZoom(0.5);
+    component.resetSimZoom();
+    expect(component.simZoom()).toBe(1.0);
   });
 
   it('should handle section tab selection', () => {

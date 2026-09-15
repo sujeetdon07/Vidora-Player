@@ -1,0 +1,453 @@
+@if (sortLayout.isModalOpen()) {
+  <div class="sheet-backdrop" (click)="onCancel()">
+    <div class="sheet-modal" (click)="$event.stopPropagation()">
+      
+      <!-- Drag Handle Pill -->
+      <div class="drag-handle-bar"></div>
+
+      <!-- Scrollable Sheet Content -->
+      <div class="sheet-scroll-body">
+        
+        <!-- ===================================================== -->
+        <!-- 1. VIEW MODE & LAYOUT TOP ROW                         -->
+        <!-- ===================================================== -->
+        <div class="top-modes-row">
+          
+          <!-- View Mode Group -->
+          <div class="mode-group">
+            <span class="group-title">{{ t('sort.viewMode', 'View Mode') }}</span>
+            <div class="mode-options-row">
+              
+              <!-- All folders -->
+              <button 
+                type="button" 
+                class="mode-pill-btn" 
+                [class.active]="tempViewMode() === 'all-folders'"
+                (click)="setViewMode('all-folders')">
+                <div class="mode-icon-wrap">
+                  <vidora-icon name="folder_copy"></vidora-icon>
+                </div>
+                <span class="mode-label">{{ t('sort.allFolders', 'All folders') }}</span>
+              </button>
+
+              <!-- Files -->
+              <button 
+                type="button" 
+                class="mode-pill-btn" 
+                [class.active]="tempViewMode() === 'files'"
+                (click)="setViewMode('files')">
+                <div class="mode-icon-wrap">
+                  <vidora-icon name="video_file"></vidora-icon>
+                </div>
+                <span class="mode-label">{{ t('sort.files', 'Files') }}</span>
+              </button>
+
+              <!-- Folders -->
+              <button 
+                type="button" 
+                class="mode-pill-btn" 
+                [class.active]="tempViewMode() === 'folders'"
+                (click)="setViewMode('folders')">
+                <div class="mode-icon-wrap">
+                  <vidora-icon name="folder"></vidora-icon>
+                </div>
+                <span class="mode-label">{{ t('sort.folders', 'Folders') }}</span>
+              </button>
+
+            </div>
+          </div>
+
+          <!-- Layout Group -->
+          <div class="mode-group layout-group">
+            <span class="group-title">{{ t('sort.layout', 'Layout') }}</span>
+            <div class="mode-options-row">
+              
+              <!-- List -->
+              <button 
+                type="button" 
+                class="mode-pill-btn" 
+                [class.active]="tempLayoutMode() === 'list'"
+                (click)="setLayoutMode('list')">
+                <div class="mode-icon-wrap">
+                  <vidora-icon name="view_list"></vidora-icon>
+                </div>
+                <span class="mode-label">{{ t('sort.linear', 'List') }}</span>
+              </button>
+
+              <!-- Grid -->
+              <button 
+                type="button" 
+                class="mode-pill-btn" 
+                [class.active]="tempLayoutMode() === 'grid'"
+                (click)="setLayoutMode('grid')">
+                <div class="mode-icon-wrap">
+                  <vidora-icon name="grid_view"></vidora-icon>
+                </div>
+                <span class="mode-label">{{ t('sort.grid', 'Grid') }}</span>
+              </button>
+
+            </div>
+          </div>
+
+        </div>
+
+        <div class="section-divider"></div>
+
+        <!-- ===================================================== -->
+        <!-- 2. SORT SECTION                                       -->
+        <!-- ===================================================== -->
+        <div class="sort-section">
+          <h3 class="section-heading">{{ t('sort.sortBy', 'Sort') }}</h3>
+
+          <div class="sort-grid-10">
+            
+            <!-- 1. Title -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'title'"
+              (click)="setSortBy('title')">
+              <div class="sort-icon-box">
+                <vidora-icon name="sort_by_alpha"></vidora-icon>
+              </div>
+              <span class="sort-name">Title</span>
+            </button>
+
+            <!-- 2. Date -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'date'"
+              (click)="setSortBy('date')">
+              <div class="sort-icon-box">
+                <vidora-icon name="calendar_today"></vidora-icon>
+              </div>
+              <span class="sort-name">Date</span>
+            </button>
+
+            <!-- 3. Played time -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'playedTime'"
+              (click)="setSortBy('playedTime')">
+              <div class="sort-icon-box">
+                <vidora-icon name="schedule"></vidora-icon>
+              </div>
+              <span class="sort-name">Played time</span>
+            </button>
+
+            <!-- 4. Status -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'status'"
+              (click)="setSortBy('status')">
+              <div class="sort-icon-box">
+                <vidora-icon name="check_circle"></vidora-icon>
+              </div>
+              <span class="sort-name">Status</span>
+            </button>
+
+            <!-- 5. Length -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'length'"
+              (click)="setSortBy('length')">
+              <div class="sort-icon-box">
+                <vidora-icon name="timer"></vidora-icon>
+              </div>
+              <span class="sort-name">Length</span>
+            </button>
+
+            <!-- 6. Size -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'size'"
+              (click)="setSortBy('size')">
+              <div class="sort-icon-box">
+                <vidora-icon name="data_usage"></vidora-icon>
+              </div>
+              <span class="sort-name">Size</span>
+            </button>
+
+            <!-- 7. Resolution -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'resolution'"
+              (click)="setSortBy('resolution')">
+              <div class="sort-icon-box">
+                <vidora-icon name="high_quality"></vidora-icon>
+              </div>
+              <span class="sort-name">Resolution</span>
+            </button>
+
+            <!-- 8. Path -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'path'"
+              (click)="setSortBy('path')">
+              <div class="sort-icon-box">
+                <vidora-icon name="folder_open"></vidora-icon>
+              </div>
+              <span class="sort-name">Path</span>
+            </button>
+
+            <!-- 9. Frame rate -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'frameRate'"
+              (click)="setSortBy('frameRate')">
+              <div class="sort-icon-box">
+                <vidora-icon name="speed"></vidora-icon>
+              </div>
+              <span class="sort-name">Frame rate</span>
+            </button>
+
+            <!-- 10. Type -->
+            <button 
+              type="button" 
+              class="sort-grid-item" 
+              [class.active]="tempSortBy() === 'type'"
+              (click)="setSortBy('type')">
+              <div class="sort-icon-box">
+                <vidora-icon name="category"></vidora-icon>
+              </div>
+              <span class="sort-name">Type</span>
+            </button>
+
+          </div>
+
+          <!-- Sort Order Direction Pill Capsule -->
+          <div class="sort-direction-capsule">
+            <button 
+              type="button" 
+              class="direction-btn" 
+              [class.active]="tempSortDirection() === 'asc'"
+              (click)="setSortDirection('asc')">
+              <vidora-icon name="arrow_upward" class="direction-icon"></vidora-icon>
+              <span>Oldest</span>
+            </button>
+            <button 
+              type="button" 
+              class="direction-btn" 
+              [class.active]="tempSortDirection() === 'desc'"
+              (click)="setSortDirection('desc')">
+              <vidora-icon name="arrow_downward" class="direction-icon"></vidora-icon>
+              <span>Newest</span>
+            </button>
+          </div>
+
+        </div>
+
+        <div class="section-divider"></div>
+
+        <!-- ===================================================== -->
+        <!-- 3. FIELDS ACCORDION                                   -->
+        <!-- ===================================================== -->
+        <div class="accordion-section">
+          
+          <button type="button" class="accordion-header" (click)="toggleFieldsSection()">
+            <span class="accordion-title">Fields</span>
+            <vidora-icon name="keyboard_arrow_down" class="chevron-icon" [class.rotated]="fieldsExpanded()"></vidora-icon>
+          </button>
+
+          @if (fieldsExpanded()) {
+            <div class="accordion-body">
+              <p class="fields-subtitle">Choose which metadata badges are shown on video cards:</p>
+
+              <div class="checkbox-pills-grid">
+                
+                <!-- 1. Duration -->
+                <button 
+                  type="button" 
+                  class="field-pill" 
+                  [class.checked]="tempFields().duration"
+                  (click)="toggleField('duration')">
+                  <vidora-icon [name]="tempFields().duration ? 'check_box' : 'check_box_outline_blank'" class="checkbox-icon"></vidora-icon>
+                  <span class="field-label">Duration</span>
+                </button>
+
+                <!-- 2. File Size -->
+                <button 
+                  type="button" 
+                  class="field-pill" 
+                  [class.checked]="tempFields().fileSize"
+                  (click)="toggleField('fileSize')">
+                  <vidora-icon [name]="tempFields().fileSize ? 'check_box' : 'check_box_outline_blank'" class="checkbox-icon"></vidora-icon>
+                  <span class="field-label">File Size</span>
+                </button>
+
+                <!-- 3. Resolution -->
+                <button 
+                  type="button" 
+                  class="field-pill" 
+                  [class.checked]="tempFields().resolution"
+                  (click)="toggleField('resolution')">
+                  <vidora-icon [name]="tempFields().resolution ? 'check_box' : 'check_box_outline_blank'" class="checkbox-icon"></vidora-icon>
+                  <span class="field-label">Resolution (HD/4K)</span>
+                </button>
+
+                <!-- 4. Subtitle Tag -->
+                <button 
+                  type="button" 
+                  class="field-pill" 
+                  [class.checked]="tempFields().subtitleTag"
+                  (click)="toggleField('subtitleTag')">
+                  <vidora-icon [name]="tempFields().subtitleTag ? 'check_box' : 'check_box_outline_blank'" class="checkbox-icon"></vidora-icon>
+                  <span class="field-label">Subtitle Tag (SRT)</span>
+                </button>
+
+                <!-- 5. NEW Alert Badge -->
+                <button 
+                  type="button" 
+                  class="field-pill" 
+                  [class.checked]="tempFields().newAlertBadge"
+                  (click)="toggleField('newAlertBadge')">
+                  <vidora-icon [name]="tempFields().newAlertBadge ? 'check_box' : 'check_box_outline_blank'" class="checkbox-icon"></vidora-icon>
+                  <span class="field-label">NEW Alert Badge</span>
+                </button>
+
+                <!-- 6. Frame Rate (FPS) -->
+                <button 
+                  type="button" 
+                  class="field-pill" 
+                  [class.checked]="tempFields().frameRate"
+                  (click)="toggleField('frameRate')">
+                  <vidora-icon [name]="tempFields().frameRate ? 'check_box' : 'check_box_outline_blank'" class="checkbox-icon"></vidora-icon>
+                  <span class="field-label">Frame Rate (FPS)</span>
+                </button>
+
+                <!-- 7. Format (.mp4/.mkv) -->
+                <button 
+                  type="button" 
+                  class="field-pill" 
+                  [class.checked]="tempFields().format"
+                  (click)="toggleField('format')">
+                  <vidora-icon [name]="tempFields().format ? 'check_box' : 'check_box_outline_blank'" class="checkbox-icon"></vidora-icon>
+                  <span class="field-label">Format (.mp4/.mkv)</span>
+                </button>
+
+                <!-- 8. Folder Path -->
+                <button 
+                  type="button" 
+                  class="field-pill" 
+                  [class.checked]="tempFields().folderPath"
+                  (click)="toggleField('folderPath')">
+                  <vidora-icon [name]="tempFields().folderPath ? 'check_box' : 'check_box_outline_blank'" class="checkbox-icon"></vidora-icon>
+                  <span class="field-label">Folder Path</span>
+                </button>
+
+                <!-- 9. Progress Bar -->
+                <button 
+                  type="button" 
+                  class="field-pill" 
+                  [class.checked]="tempFields().progressBar"
+                  (click)="toggleField('progressBar')">
+                  <vidora-icon [name]="tempFields().progressBar ? 'check_box' : 'check_box_outline_blank'" class="checkbox-icon"></vidora-icon>
+                  <span class="field-label">Progress Bar</span>
+                </button>
+
+              </div>
+            </div>
+          }
+
+        </div>
+
+        <div class="section-divider"></div>
+
+        <!-- ===================================================== -->
+        <!-- 4. ADVANCED ACCORDION                                 -->
+        <!-- ===================================================== -->
+        <div class="accordion-section">
+          
+          <button type="button" class="accordion-header" (click)="toggleAdvancedSection()">
+            <span class="accordion-title">Advanced</span>
+            <vidora-icon name="keyboard_arrow_down" class="chevron-icon" [class.rotated]="advancedExpanded()"></vidora-icon>
+          </button>
+
+          @if (advancedExpanded()) {
+            <div class="accordion-body advanced-body">
+              
+              <!-- 1. Natural number sort -->
+              <div class="advanced-card" (click)="toggleAdvanced('naturalSort')">
+                <div class="card-info">
+                  <span class="card-title">Natural number sort</span>
+                  <span class="card-desc">Sorts "Episode 2" before "Episode 10" intelligently</span>
+                </div>
+                <div class="switch-toggle" [class.on]="tempAdvanced().naturalSort">
+                  <div class="toggle-knob"></div>
+                </div>
+              </div>
+
+              <!-- 2. Case-insensitive sorting -->
+              <div class="advanced-card" (click)="toggleAdvanced('caseInsensitive')">
+                <div class="card-info">
+                  <span class="card-title">Case-insensitive sorting</span>
+                  <span class="card-desc">Treats uppercase and lowercase titles equally</span>
+                </div>
+                <div class="switch-toggle" [class.on]="tempAdvanced().caseInsensitive">
+                  <div class="toggle-knob"></div>
+                </div>
+              </div>
+
+              <!-- 3. Folders on top -->
+              <div class="advanced-card" (click)="toggleAdvanced('foldersOnTop')">
+                <div class="card-info">
+                  <span class="card-title">Folders on top</span>
+                  <span class="card-desc">Keep folders above files in mixed views</span>
+                </div>
+                <div class="switch-toggle" [class.on]="tempAdvanced().foldersOnTop">
+                  <div class="toggle-knob"></div>
+                </div>
+              </div>
+
+              <!-- 4. Show hidden files -->
+              <div class="advanced-card" (click)="toggleAdvanced('showHidden')">
+                <div class="card-info">
+                  <span class="card-title">Show hidden files</span>
+                  <span class="card-desc">Display files starting with . or .nomedia</span>
+                </div>
+                <div class="switch-toggle" [class.on]="tempAdvanced().showHidden">
+                  <div class="toggle-knob"></div>
+                </div>
+              </div>
+
+              <!-- 5. Thumbnail previews -->
+              <div class="advanced-card" (click)="toggleAdvanced('thumbnailPreviews')">
+                <div class="card-info">
+                  <span class="card-title">Thumbnail previews</span>
+                  <span class="card-desc">Render live video thumbnails</span>
+                </div>
+                <div class="switch-toggle" [class.on]="tempAdvanced().thumbnailPreviews">
+                  <div class="toggle-knob"></div>
+                </div>
+              </div>
+
+            </div>
+          }
+
+        </div>
+
+      </div>
+
+      <!-- ===================================================== -->
+      <!-- 5. FOOTER (CANCEL & DONE)                             -->
+      <!-- ===================================================== -->
+      <div class="sheet-footer">
+        <button type="button" class="m3-btn-outlined footer-btn cancel-btn" (click)="onCancel()">
+          {{ t('common.cancel', 'Cancel') }}
+        </button>
+        <button type="button" class="m3-btn-filled footer-btn done-btn" (click)="onDone()">
+          {{ t('common.done', 'Done') }}
+        </button>
+      </div>
+
+    </div>
+  </div>
+}

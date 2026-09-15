@@ -1,4 +1,4 @@
-<div class="library-page" [class.list-mode]="layoutMode() === 'list'" [class.in-selection-mode]="selectionMode()" (click)="closeContextMenu(); selectionMenuOpen.set(false)">
+<div class="library-page" [class.theme-light]="isLight()" [class.theme-dark]="!isLight()" [class.list-mode]="layoutMode() === 'list'" [class.in-selection-mode]="selectionMode()" (click)="closeContextMenu(); selectionMenuOpen.set(false)">
 
   <!-- ===================================================== -->
   <!-- HEADER: SELECTION MODE HEADER                         -->
@@ -6,45 +6,45 @@
   @if (selectionMode()) {
     <header class="library-header selection-header">
       <div class="header-left">
-        <button type="button" class="action-icon-btn close-selection-btn" (click)="exitSelectionMode()" title="Deselect All">
-          ✕
+        <button type="button" class="action-icon-btn m3-icon-btn close-selection-btn" (click)="exitSelectionMode()" [title]="t('library.deselectAll', 'Deselect All')">
+          <vidora-icon name="close"></vidora-icon>
         </button>
         <div class="selection-count-badge">
           <span class="count-num">{{ selectedCount() }}/{{ totalViewCount() }}</span>
-          <span class="count-label">Selected</span>
+          <span class="count-label">{{ t('library.selectedCount', 'Selected') }}</span>
         </div>
       </div>
 
       <div class="header-actions">
         <!-- Play Queue Button -->
-        <button type="button" class="action-icon-btn play-queue-btn" (click)="playSelectedQueue()" title="Play selected videos">
-          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        <button type="button" class="action-icon-btn m3-icon-btn play-queue-btn" (click)="playSelectedQueue()" [title]="t('library.playQueue', 'Play Selected')">
+          <vidora-icon name="play_arrow"></vidora-icon>
         </button>
 
         <!-- Info / Details Button -->
-        <button type="button" class="action-icon-btn info-action-btn" (click)="showSelectedDetails()" title="Video Details">
-          <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+        <button type="button" class="action-icon-btn m3-icon-btn info-action-btn" (click)="showSelectedDetails()" [title]="t('library.details', 'Video Details')">
+          <vidora-icon name="info"></vidora-icon>
         </button>
 
         <!-- Three-dot more options -->
         <div class="selection-more-wrap" (click)="$event.stopPropagation()">
-          <button type="button" class="action-icon-btn" (click)="selectionMenuOpen.update(v => !v)" title="More options">
-            ⋮
+          <button type="button" class="action-icon-btn m3-icon-btn" (click)="selectionMenuOpen.update(v => !v)" [title]="t('library.moreOptions', 'More Options')">
+            <vidora-icon name="more_vert"></vidora-icon>
           </button>
 
           @if (selectionMenuOpen()) {
             <div class="selection-dropdown-menu">
               <button (click)="playUsingExternal()">
-                <svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
-                Play using...
+                <vidora-icon name="play_arrow"></vidora-icon>
+                {{ t('library.playUsing', 'Play using...') }}
               </button>
               <button (click)="shareSelected()">
-                <svg viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92c0-1.61-1.31-2.92-2.92-2.92z"/></svg>
-                Share
+                <vidora-icon name="share"></vidora-icon>
+                {{ t('common.share', 'Share') }}
               </button>
               <button (click)="hideSelected()">
-                <svg viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"/></svg>
-                Hide
+                <vidora-icon name="visibility_off"></vidora-icon>
+                {{ t('common.hide', 'Hide') }}
               </button>
             </div>
           }
@@ -59,35 +59,23 @@
   @else {
     <header class="library-header">
       <div class="header-left">
-        <button type="button" class="back-btn-header" aria-label="Go back" (click)="goBack()">
-          ←
+        <button type="button" class="back-btn-header m3-icon-btn" aria-label="Go back" (click)="goBack()">
+          <vidora-icon name="arrow_back"></vidora-icon>
         </button>
         <div class="folder-meta">
-          <h1>{{ selectedFolder() ? selectedFolder()!.name : 'All Videos' }}</h1>
-          <p>{{ selectedFolder() ? sortedFolderVideos().length : totalVideos() }} videos</p>
+          <h1>{{ selectedFolder() ? selectedFolder()!.name : t('library.allVideos', 'All Videos') }}</h1>
         </div>
       </div>
 
       <div class="header-actions">
         <!-- Search Input Toggle -->
-        <button type="button" class="action-icon-btn" (click)="toggleSearchMode()" [class.active]="searchActive()">
-          🔍
+        <button type="button" class="action-icon-btn m3-icon-btn" (click)="toggleSearchMode()" [class.active]="searchActive()" [title]="t('common.search', 'Search')">
+          <vidora-icon name="search"></vidora-icon>
         </button>
 
-        <!-- Favorite Folder toggle -->
-        <button type="button" class="action-icon-btn favorite-toggle-btn" [class.active]="isFolderFavorite()" (click)="toggleFolderFavorite()">
-          ❤️
-        </button>
-
-        <!-- Layout Toggle (Grid/List) -->
-        <button type="button" class="action-icon-btn layout-toggle-btn" (click)="toggleLayout()">
-          @if (layoutMode() === 'grid') {
-            <!-- List icon SVG -->
-            <svg viewBox="0 0 24 24"><path d="M4 14h6v-4H4v4zm0 5h6v-4H4v4zM4 9h6V5H4v4zm7 5h9v-4h-9v4zm0 5h9v-4h-9v4zM11 9h9V5h-9v4z"/></svg>
-          } @else {
-            <!-- Grid icon SVG -->
-            <svg viewBox="0 0 24 24"><path d="M4 11h5V5H4v6zm0 8h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-8h5V5h-5v6zm6-6v6h5V5h-5z"/></svg>
-          }
+        <!-- Sort & Layout Modal Button -->
+        <button type="button" class="action-icon-btn m3-icon-btn" (click)="openSortModal()" [class.active]="sortLayout.isModalOpen()" [title]="t('header.sortAndLayout', 'Sort & Layout')">
+          <vidora-icon name="sort"></vidora-icon>
         </button>
       </div>
     </header>
@@ -97,136 +85,138 @@
   @if (searchActive() && !selectionMode()) {
     <div class="search-bar-row">
       <div class="search-field-capsule">
-        <svg class="search-capsule-icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <vidora-icon name="search" class="search-capsule-icon"></vidora-icon>
         <input
           type="text"
-          placeholder="Filter videos in this folder..."
+          [placeholder]="t('library.filterPlaceholder', 'Filter videos in this folder...')"
           [value]="searchQuery()"
           (input)="onSearch($event)"
           class="folder-search-input"
           autofocus
         />
         @if (searchQuery().trim() !== '') {
-          <button class="clear-capsule-btn" (click)="searchQuery.set('')">✕</button>
+          <button class="clear-capsule-btn" (click)="searchQuery.set('')">
+            <vidora-icon name="close" style="font-size: 18px;"></vidora-icon>
+          </button>
         }
       </div>
-      <button class="close-search-btn" (click)="searchQuery.set(''); toggleSearchMode()">Cancel</button>
-    </div>
-  }
-
-  <!-- ===================================================== -->
-  <!-- SORT BAR (Shown in list view)                         -->
-  <!-- ===================================================== -->
-  @if (!selectionMode()) {
-    <div class="sorting-toolbar">
-      <span class="sort-label">Sort:</span>
-      <button [class.active]="sortBy() === 'name'" (click)="setSorting('name')">
-        Name {{ sortBy() === 'name' ? (sortOrder() === 'asc' ? '↑' : '↓') : '' }}
-      </button>
-      <button [class.active]="sortBy() === 'size'" (click)="setSorting('size')">
-        Size {{ sortBy() === 'size' ? (sortOrder() === 'asc' ? '↑' : '↓') : '' }}
-      </button>
-      <button [class.active]="sortBy() === 'duration'" (click)="setSorting('duration')">
-        Length {{ sortBy() === 'duration' ? (sortOrder() === 'asc' ? '↑' : '↓') : '' }}
-      </button>
+      <button class="close-search-btn m3-btn-text" (click)="searchQuery.set(''); toggleSearchMode()">{{ t('common.cancel', 'Cancel') }}</button>
     </div>
   }
 
   <!-- ===================================================== -->
   <!-- CONTENT AREA                                          -->
   <!-- ===================================================== -->
-  <main class="content-area">
+  <main class="content-area" #contentArea>
 
     <!-- 1. ROOT VIEW: FILES (FLAT LIST OF ALL VIDEOS) -->
     @if (viewMode() === 'files') {
       @if (sortedAllVideos().length === 0) {
         <section class="empty-state">
-          <span class="icon">📭</span>
-          <p>No video files found on device.</p>
+          <vidora-icon name="video_library" class="size-48"></vidora-icon>
+          <p>{{ t('library.emptyDevice', 'No video files found on device.') }}</p>
         </section>
       } @else {
         <div class="videos-container" [class.grid-layout]="layoutMode() === 'grid'" [class.list-layout]="layoutMode() === 'list'">
-          @for (video of sortedAllVideos(); track video.id; let i = $index) {
+          @for (item of allVideosDisplayItems(); track item.isAd ? item.slotId : item.video.id; let i = $index) {
+            @if (!item.isAd) {
+              <div
+                class="video-card-item"
+                [class.is-selected]="selectedIds().has(item.video.id)"
+                (pointerdown)="onTouchStart($event, item.video)"
+                (pointerup)="onTouchEnd()"
+                (pointercancel)="onTouchEnd()"
+                (pointermove)="onTouchMove($event)"
+                (contextmenu)="$event.preventDefault(); $event.stopPropagation(); handleLongPress(item.video)"
+                (click)="handleVideoClick($event, item.video)"
+              >
 
-            <div
-              class="video-card-item"
-              [class.is-selected]="selectedIds().has(video.id)"
-              (pointerdown)="onTouchStart($event, video)"
-              (pointerup)="onTouchEnd()"
-              (pointercancel)="onTouchEnd()"
-              (pointermove)="onTouchMove($event)"
-              (contextmenu)="$event.preventDefault(); handleLongPress(video)"
-              (click)="handleVideoClick(video)"
-            >
-
-              <!-- Video Thumbnail Frame -->
-              <div class="thumbnail-frame">
-                @if (video.thumbnail) {
-                  <img [src]="video.thumbnail" alt="" loading="lazy" />
-                } @else {
-                  <div class="placeholder">🎬</div>
-                }
-
-                <!-- Selection Checkmark Circle Badge -->
-                @if (selectionMode()) {
-                  <div class="selection-check-badge" [class.checked]="selectedIds().has(video.id)">
-                    @if (selectedIds().has(video.id)) {
-                      <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
-                    }
-                  </div>
-                }
-
-                <!-- Red NEW badge overlay for unwatched videos -->
-                @if (getWatchedProgress(video.id) === 0 && !selectionMode()) {
-                  <span class="new-alert-badge">NEW</span>
-                }
-
-                <!-- Duration stamp -->
-                @if (video.duration) {
-                  <span class="duration-stamp">{{ formatDuration(video.duration) }}</span>
-                }
-
-                <!-- Watched progress indicator overlay -->
-                @if (getWatchedProgress(video.id) > 0) {
-                  <div class="watched-progress-indicator">
-                    <div class="fill" [style.width.%]="getWatchedProgress(video.id)"></div>
-                  </div>
-                }
-              </div>
-
-              <!-- Video Text details -->
-              <div class="video-details-frame">
-                <div class="details-left">
-                  <h3 class="video-title">{{ video.title }}</h3>
-                  @if (hasSubtitles(video)) {
-                    <span class="srt-indicator-badge">SRT</span>
+                <!-- Video Thumbnail Frame -->
+                <div class="thumbnail-frame">
+                  @if (item.video.thumbnail) {
+                    <img [src]="item.video.thumbnail" alt="" loading="lazy" (error)="onThumbnailError(item.video)" />
+                  } @else {
+                    <div class="placeholder">
+                      <vidora-icon name="movie"></vidora-icon>
+                    </div>
                   }
-                  @if (fields().showPath && video.folderName) {
-                    <span class="badge path-badge">{{ video.folderName }}</span>
+
+                  <!-- Selection Checkmark Circle Badge -->
+                  @if (selectionMode()) {
+                    <div class="selection-check-badge" [class.checked]="selectedIds().has(item.video.id)">
+                      @if (selectedIds().has(item.video.id)) {
+                        <vidora-icon name="check"></vidora-icon>
+                      }
+                    </div>
+                  }
+
+                  <!-- Red NEW badge overlay for unwatched videos -->
+                  @if (fields().newAlertBadge && getWatchedProgress(item.video.id) === 0 && !selectionMode()) {
+                    <span class="new-alert-badge">{{ t('library.new', 'NEW') }}</span>
+                  }
+
+                  <!-- Duration stamp -->
+                  @if (fields().duration && item.video.duration) {
+                    <span class="duration-stamp">{{ formatDuration(item.video.duration) }}</span>
+                  }
+
+                  <!-- Watched progress indicator overlay -->
+                  @if (fields().progressBar && getWatchedProgress(item.video.id) > 0) {
+                    <div class="watched-progress-indicator">
+                      <div class="fill" [style.width.%]="getWatchedProgress(item.video.id)"></div>
+                    </div>
                   }
                 </div>
 
-                @if (!selectionMode()) {
-                  <button
-                    type="button"
-                    class="options-trigger-btn"
-                    (click)="openContextMenu($event, video); $event.stopPropagation()"
-                    aria-label="Options menu"
-                  >
-                    ⋮
-                  </button>
-                }
+                <!-- Video Text details -->
+                <div class="video-details-frame">
+                  <div class="details-left">
+                    <h3 class="video-title">{{ item.video.title }}</h3>
+                    
+                    <div class="video-badges-row">
+                      @if (fields().subtitleTag) {
+                        <span class="tag-badge srt-badge">SRT</span>
+                      }
+                      @if (fields().resolution) {
+                        <span class="tag-badge res-badge">{{ getVideoResolution(item.video) }}</span>
+                      }
+                      @if (fields().frameRate) {
+                        <span class="tag-badge fps-badge">{{ getVideoFps(item.video) }}</span>
+                      }
+                      @if (fields().format) {
+                        <span class="tag-badge fmt-badge">{{ getVideoFormat(item.video) }}</span>
+                      }
+                      @if (fields().folderPath && item.video.folderName) {
+                        <span class="tag-badge path-badge">{{ item.video.folderName }}</span>
+                      }
+                    </div>
+
+                    @if (fields().fileSize) {
+                      <div class="video-size-text">
+                        {{ formatFileSize(item.video.size) }}
+                      </div>
+                    }
+                  </div>
+
+                  @if (!selectionMode()) {
+                    <button
+                      type="button"
+                      class="options-trigger-btn m3-icon-btn"
+                      (click)="openContextMenu($event, item.video); $event.stopPropagation()"
+                      aria-label="Options menu"
+                    >
+                      <vidora-icon name="more_vert"></vidora-icon>
+                    </button>
+                  }
+                </div>
+
               </div>
-
-            </div>
-
-            <!-- In-List Dynamic AdMob Native Card (Every 8 items) -->
-            @if (shouldShowInListAd(i, sortedAllVideos().length)) {
-            <div class="in-list-ad-container" aria-label="Advertisement">
-              <app-native-ad-card [slotId]="'lib_files_' + (i / 8)" />
-            </div>
+            } @else {
+              <!-- AdMob Native Video Card (Requirement 2) -->
+              <div class="library-ad-item-wrapper" [class.grid-span]="layoutMode() === 'grid'">
+                <app-native-ad-card [slotId]="item.slotId" />
+              </div>
             }
-
           }
         </div>
       }
@@ -235,92 +225,113 @@
     <!-- 2. FOLDER DRILLDOWN VIEW: EMPTY DIRECTORY STATE -->
     @else if (sortedFolderVideos().length === 0) {
       <section class="empty-state">
-        <span class="icon">📭</span>
-        <p>No video files found inside this folder.</p>
+        <vidora-icon name="video_library" class="size-48"></vidora-icon>
+        <p>{{ t('library.emptyFolder', 'No video files found inside this folder.') }}</p>
       </section>
     }
 
     <!-- 3. FOLDER DRILLDOWN VIEW: VIDEOS CONTAINER LAYOUT -->
     @else {
       <div class="videos-container" [class.grid-layout]="layoutMode() === 'grid'" [class.list-layout]="layoutMode() === 'list'">
-        @for (video of sortedFolderVideos(); track video.id; let i = $index) {
+        @for (item of folderDisplayItems(); track item.isAd ? item.slotId : item.video.id; let i = $index) {
+          @if (!item.isAd) {
+            <div
+              class="video-card-item"
+              [class.is-selected]="selectedIds().has(item.video.id)"
+              (pointerdown)="onTouchStart($event, item.video)"
+              (pointerup)="onTouchEnd()"
+              (pointercancel)="onTouchEnd()"
+              (pointermove)="onTouchMove($event)"
+              (contextmenu)="$event.preventDefault(); $event.stopPropagation(); handleLongPress(item.video)"
+              (click)="handleVideoClick($event, item.video)"
+            >
 
-          <div
-            class="video-card-item"
-            [class.is-selected]="selectedIds().has(video.id)"
-            (pointerdown)="onTouchStart($event, video)"
-            (pointerup)="onTouchEnd()"
-            (pointercancel)="onTouchEnd()"
-            (pointermove)="onTouchMove($event)"
-            (contextmenu)="$event.preventDefault(); handleLongPress(video)"
-            (click)="handleVideoClick(video)"
-          >
+              <!-- Video Thumbnail Frame -->
+              <div class="thumbnail-frame">
+                @if (item.video.thumbnail) {
+                  <img [src]="item.video.thumbnail" alt="" loading="lazy" (error)="onThumbnailError(item.video)" />
+                } @else {
+                  <div class="placeholder">
+                    <vidora-icon name="movie"></vidora-icon>
+                  </div>
+                }
 
-            <!-- Video Thumbnail Frame -->
-            <div class="thumbnail-frame">
-              @if (video.thumbnail) {
-                <img [src]="video.thumbnail" alt="" loading="lazy" />
-              } @else {
-                <div class="placeholder">🎬</div>
-              }
+                <!-- Selection Checkmark Circle Badge -->
+                @if (selectionMode()) {
+                  <div class="selection-check-badge" [class.checked]="selectedIds().has(item.video.id)">
+                    @if (selectedIds().has(item.video.id)) {
+                      <vidora-icon name="check"></vidora-icon>
+                    }
+                  </div>
+                }
 
-              <!-- Selection Checkmark Circle Badge -->
-              @if (selectionMode()) {
-                <div class="selection-check-badge" [class.checked]="selectedIds().has(video.id)">
-                  @if (selectedIds().has(video.id)) {
-                    <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
-                  }
-                </div>
-              }
+                <!-- Red NEW badge overlay for unwatched videos -->
+                @if (fields().newAlertBadge && getWatchedProgress(item.video.id) === 0 && !selectionMode()) {
+                  <span class="new-alert-badge">{{ t('library.new', 'NEW') }}</span>
+                }
 
-              <!-- Red NEW badge overlay for unwatched videos -->
-              @if (getWatchedProgress(video.id) === 0 && !selectionMode()) {
-                <span class="new-alert-badge">NEW</span>
-              }
+                <!-- Duration stamp -->
+                @if (fields().duration && item.video.duration) {
+                  <span class="duration-stamp">{{ formatDuration(item.video.duration) }}</span>
+                }
 
-              <!-- Duration stamp -->
-              @if (video.duration) {
-                <span class="duration-stamp">{{ formatDuration(video.duration) }}</span>
-              }
-
-              <!-- Watched progress indicator overlay -->
-              @if (getWatchedProgress(video.id) > 0) {
-                <div class="watched-progress-indicator">
-                  <div class="fill" [style.width.%]="getWatchedProgress(video.id)"></div>
-                </div>
-              }
-            </div>
-
-            <!-- Video Text details -->
-            <div class="video-details-frame">
-              <div class="details-left">
-                <h3 class="video-title">{{ video.title }}</h3>
-                @if (hasSubtitles(video)) {
-                  <span class="srt-indicator-badge">SRT</span>
+                <!-- Watched progress indicator overlay -->
+                @if (fields().progressBar && getWatchedProgress(item.video.id) > 0) {
+                  <div class="watched-progress-indicator">
+                    <div class="fill" [style.width.%]="getWatchedProgress(item.video.id)"></div>
+                  </div>
                 }
               </div>
 
-              @if (!selectionMode()) {
-                <button
-                  type="button"
-                  class="options-trigger-btn"
-                  (click)="openContextMenu($event, video); $event.stopPropagation()"
-                  aria-label="Options menu"
-                >
-                  ⋮
-                </button>
-              }
+              <!-- Video Text details -->
+              <div class="video-details-frame">
+                <div class="details-left">
+                  <h3 class="video-title">{{ item.video.title }}</h3>
+                  
+                  <div class="video-badges-row">
+                    @if (fields().subtitleTag) {
+                      <span class="tag-badge srt-badge">SRT</span>
+                    }
+                    @if (fields().resolution) {
+                      <span class="tag-badge res-badge">{{ getVideoResolution(item.video) }}</span>
+                    }
+                    @if (fields().frameRate) {
+                      <span class="tag-badge fps-badge">{{ getVideoFps(item.video) }}</span>
+                    }
+                    @if (fields().format) {
+                      <span class="tag-badge fmt-badge">{{ getVideoFormat(item.video) }}</span>
+                    }
+                    @if (fields().folderPath && item.video.folderName) {
+                      <span class="tag-badge path-badge">{{ item.video.folderName }}</span>
+                    }
+                  </div>
+
+                  @if (fields().fileSize) {
+                    <div class="video-size-text">
+                      {{ formatFileSize(item.video.size) }}
+                    </div>
+                  }
+                </div>
+
+                @if (!selectionMode()) {
+                  <button
+                    type="button"
+                    class="options-trigger-btn m3-icon-btn"
+                    (click)="openContextMenu($event, item.video); $event.stopPropagation()"
+                    aria-label="Options menu"
+                  >
+                    <vidora-icon name="more_vert"></vidora-icon>
+                  </button>
+                }
+              </div>
+
             </div>
-
-          </div>
-
-          <!-- In-List Dynamic AdMob Native Card (Every 8 items) -->
-          @if (shouldShowInListAd(i, sortedFolderVideos().length)) {
-          <div class="in-list-ad-container" aria-label="Advertisement">
-            <app-native-ad-card [slotId]="'lib_folder_' + (i / 8)" />
-          </div>
+          } @else {
+            <!-- AdMob Native Video Card (Requirement 2) -->
+            <div class="library-ad-item-wrapper" [class.grid-span]="layoutMode() === 'grid'">
+              <app-native-ad-card [slotId]="item.slotId" />
+            </div>
           }
-
         }
       </div>
     }
@@ -335,49 +346,49 @@
       <!-- Select All / Deselect All -->
       <button type="button" class="footer-action-btn" (click)="toggleSelectAll()" [title]="isAllSelected() ? 'Deselect All' : 'Select All'">
         <div class="footer-btn-icon check-icon" [class.checked]="isAllSelected()">
-          <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+          <vidora-icon [name]="isAllSelected() ? 'check_box' : 'check_box_outline_blank'"></vidora-icon>
         </div>
-        <span>{{ isAllSelected() ? 'Deselect' : 'Select all' }}</span>
+        <span>{{ isAllSelected() ? t('common.deselectAll', 'Deselect') : t('common.selectAll', 'Select all') }}</span>
       </button>
 
       <!-- Move Button -->
       <button type="button" class="footer-action-btn" (click)="moveSelected()" title="Move to folder">
         <div class="footer-btn-icon">
-          <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+          <vidora-icon name="drive_file_move"></vidora-icon>
         </div>
-        <span>Move</span>
+        <span>{{ t('library.move', 'Move') }}</span>
       </button>
 
       <!-- Copy Button -->
       <button type="button" class="footer-action-btn" (click)="copySelected()" title="Copy to playlist">
         <div class="footer-btn-icon">
-          <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+          <vidora-icon name="content_copy"></vidora-icon>
         </div>
-        <span>Copy</span>
+        <span>{{ t('library.copy', 'Copy') }}</span>
       </button>
 
       <!-- Mark as Button -->
       <button type="button" class="footer-action-btn" (click)="markAsFavorite()" title="Mark as Favorite">
         <div class="footer-btn-icon">
-          <svg viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+          <vidora-icon name="star"></vidora-icon>
         </div>
-        <span>Mark as</span>
+        <span>{{ t('library.markAs', 'Mark as') }}</span>
       </button>
 
       <!-- Rename Button -->
       <button type="button" class="footer-action-btn" (click)="renameSelected()" title="Rename">
         <div class="footer-btn-icon">
-          <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+          <vidora-icon name="edit"></vidora-icon>
         </div>
-        <span>Rename</span>
+        <span>{{ t('common.rename', 'Rename') }}</span>
       </button>
 
       <!-- Delete Button -->
       <button type="button" class="footer-action-btn delete-action" (click)="deleteSelected()" title="Delete">
         <div class="footer-btn-icon">
-          <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+          <vidora-icon name="delete"></vidora-icon>
         </div>
-        <span>Delete</span>
+        <span>{{ t('common.delete', 'Delete') }}</span>
       </button>
     </footer>
   }
@@ -393,6 +404,7 @@
   <!-- OPTIONS POPUP MENU DRAWER                             -->
   <!-- ===================================================== -->
   @if (activeMenuVideo(); as video) {
+    <div class="context-menu-backdrop" (click)="closeContextMenu()"></div>
     <div
       class="context-menu-popup"
       [style.left.px]="activeMenuX()"
@@ -400,27 +412,56 @@
       (click)="$event.stopPropagation()"
     >
       @if (!playlistSelectActive()) {
-        <button (click)="openVideo(video)">▶ Play Video</button>
-        <button (click)="toggleFavorite(video)">
-          {{ isFavorite(video) ? '★ Remove Favorite' : '☆ Add Favorite' }}
+        <button type="button" (click)="playVideoFromMenu(video)">
+          <vidora-icon name="play_arrow"></vidora-icon>
+          <span>{{ t('library.playVideo', 'Play Video') }}</span>
         </button>
-        <button (click)="showPlaylistSelection()">📁 Add to Playlist</button>
-        <button (click)="shareVideo(video)">🔗 Share Link</button>
-        <button (click)="renameVideo(video)">✏️ Rename file</button>
-        <button (click)="openInfoModal(video)">ℹ️ Details Info</button>
+        <button type="button" (click)="toggleFavorite(video)">
+          <vidora-icon [name]="isFavorite(video) ? 'star' : 'star_border'"></vidora-icon>
+          <span>{{ isFavorite(video) ? t('library.removeFavorite', 'Remove Favorite') : t('library.addFavorite', 'Add Favorite') }}</span>
+        </button>
+        <button type="button" (click)="showPlaylistSelection()">
+          <vidora-icon name="playlist_add"></vidora-icon>
+          <span>{{ t('library.addToPlaylist', 'Add to Playlist') }}</span>
+        </button>
+        <button type="button" (click)="shareVideo(video)">
+          <vidora-icon name="share"></vidora-icon>
+          <span>{{ t('library.shareLink', 'Share Link') }}</span>
+        </button>
+        <button type="button" (click)="openRenameModal(video)">
+          <vidora-icon name="edit"></vidora-icon>
+          <span>{{ t('library.renameFile', 'Rename File') }}</span>
+        </button>
+        <button type="button" (click)="openInfoModal(video)">
+          <vidora-icon name="info"></vidora-icon>
+          <span>{{ t('library.detailsInfo', 'Details Info') }}</span>
+        </button>
+        <button type="button" (click)="hideVideoToVault(video)">
+          <vidora-icon name="lock"></vidora-icon>
+          <span>{{ t('library.hideVideo', 'Hide Video') }}</span>
+        </button>
         <div class="divider"></div>
-        <button class="destructive" (click)="deleteVideo(video)">🗑️ Delete File</button>
+        <button type="button" class="destructive" (click)="openDeleteModal(video)">
+          <vidora-icon name="delete"></vidora-icon>
+          <span>{{ t('library.deleteFile', 'Delete File') }}</span>
+        </button>
       } @else {
         <div class="submenu-header">
-          <button class="back-btn" (click)="playlistSelectActive.set(false)">← Back</button>
-          <span>Select Playlist</span>
+          <button class="back-btn m3-icon-btn" (click)="playlistSelectActive.set(false)">
+            <vidora-icon name="arrow_back"></vidora-icon>
+            <span>{{ t('common.back', 'Back') }}</span>
+          </button>
+          <span>{{ t('library.selectPlaylist', 'Select Playlist') }}</span>
         </div>
         <div class="submenu-list">
           @if (playlists().length === 0) {
-            <p class="empty-msg">No playlists. Create one on the Home Screen first!</p>
+            <p class="empty-msg">{{ t('library.noPlaylists', 'No playlists. Create one on the Home Screen first!') }}</p>
           } @else {
             @for (p of playlists(); track p.id) {
-              <button class="p-btn" (click)="addVideoToPlaylist(p.id)">🎵 {{ p.name }}</button>
+              <button class="p-btn" (click)="addVideoToPlaylist(p.id)">
+                <vidora-icon name="queue_music"></vidora-icon>
+                <span>{{ p.name }}</span>
+              </button>
             }
           }
         </div>
@@ -432,53 +473,245 @@
   <!-- TECHNICAL FILE INFORMATION DETAIL CARD                -->
   <!-- ===================================================== -->
   @if (activeInfoVideo(); as video) {
-    <div class="modal-backdrop" (click)="closeInfoModal()">
-      <div class="info-modal-card" (click)="$event.stopPropagation()">
+    <div class="modal-backdrop m3-dialog-scrim" (click)="closeInfoModal()">
+      <div class="info-modal-card m3-dialog-surface" (click)="$event.stopPropagation()">
         <header class="modal-header">
-          <h3>File Details</h3>
-          <button class="close-btn" (click)="closeInfoModal()">✕</button>
+          <h3 class="dialog-headline">{{ t('library.fileDetails', 'File Details') }}</h3>
+          <button class="close-btn m3-icon-btn" (click)="closeInfoModal()">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
         </header>
 
         <div class="modal-body">
           <div class="info-row">
-            <span class="label">Filename</span>
+            <span class="label">{{ t('library.filename', 'Filename') }}</span>
             <span class="value">{{ video.title }}</span>
           </div>
           <div class="info-row">
-            <span class="label">Storage Location</span>
+            <span class="label">{{ t('library.storageLocation', 'Storage Location') }}</span>
             <span class="value path">{{ video.src }}</span>
           </div>
           <div class="info-row">
-            <span class="label">File Size</span>
+            <span class="label">{{ t('library.fileSize', 'File Size') }}</span>
             <span class="value">{{ formatSize(video.size) }}</span>
           </div>
           <div class="info-row">
-            <span class="label">Duration</span>
+            <span class="label">{{ t('library.duration', 'Duration') }}</span>
             <span class="value">{{ formatDuration(video.duration) }}</span>
           </div>
           @if (video.width && video.height) {
             <div class="info-row">
-              <span class="label">Resolution</span>
+              <span class="label">{{ t('library.resolution', 'Resolution') }}</span>
               <span class="value">{{ video.width }} x {{ video.height }}</span>
             </div>
           }
           @if (video.mimeType) {
             <div class="info-row">
-              <span class="label">Format</span>
+              <span class="label">{{ t('library.format', 'Format') }}</span>
               <span class="value">{{ video.mimeType }}</span>
             </div>
           }
           <div class="info-row">
-            <span class="label">Folder Category</span>
+            <span class="label">{{ t('library.folderCategory', 'Folder Category') }}</span>
             <span class="value">{{ video.folderName || 'Other' }}</span>
           </div>
         </div>
 
-        <footer class="modal-footer">
-          <button class="primary-button" (click)="closeInfoModal()">Close</button>
+        <footer class="modal-footer modal-actions dialog-actions">
+          <button type="button" class="m3-btn-outlined" (click)="closeInfoModal()">{{ t('common.close', 'Close') }}</button>
+          <button type="button" class="m3-btn-filled" (click)="playVideoFromInfo(video)">
+            <vidora-icon name="play_arrow"></vidora-icon>
+            <span>{{ t('common.play', 'Play') }}</span>
+          </button>
         </footer>
       </div>
     </div>
   }
+
+  <!-- ===================================================== -->
+  <!-- RENAME FILE MODAL                                     -->
+  <!-- ===================================================== -->
+  @if (activeRenameVideo(); as video) {
+    <div class="modal-backdrop m3-dialog-scrim" (click)="closeRenameModal()">
+      <div class="info-modal-card dialog-modal-card m3-dialog-surface" (click)="$event.stopPropagation()">
+        <header class="modal-header">
+          <h3 class="dialog-headline">{{ t('library.renameFile', 'Rename File') }}</h3>
+          <button type="button" class="close-btn m3-icon-btn" (click)="closeRenameModal()">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
+        </header>
+
+        <div class="modal-body">
+          <label class="dialog-input-label" for="renameFileInput">{{ t('library.filename', 'File Name') }}</label>
+          <input
+            id="renameFileInput"
+            type="text"
+            class="dialog-text-input"
+            [value]="renameInputTitle()"
+            (input)="onRenameInput($event)"
+            (keydown.enter)="saveRename()"
+            [placeholder]="t('library.renamePrompt', 'Enter new file name')"
+            autocomplete="off"
+            autofocus
+          />
+          <p class="dialog-hint-text">{{ t('library.originalName', 'Original') }}: {{ video.title }}</p>
+        </div>
+
+        <footer class="modal-footer modal-actions dialog-actions">
+          <button type="button" class="m3-btn-outlined" (click)="closeRenameModal()">{{ t('common.cancel', 'Cancel') }}</button>
+          <button
+            type="button"
+            class="m3-btn-filled"
+            [disabled]="!renameInputTitle().trim()"
+            (click)="saveRename()"
+          >
+            {{ t('common.save', 'Save') }}
+          </button>
+        </footer>
+      </div>
+    </div>
+  }
+
+  <!-- ===================================================== -->
+  <!-- MOVE TO RECYCLE BIN CONFIRMATION MODAL                -->
+  <!-- ===================================================== -->
+  @if (activeDeleteVideo() || batchDeleteActive()) {
+    <div class="modal-backdrop m3-dialog-scrim" (click)="closeDeleteModal()">
+      
+      <!-- STEP 1: OPTIONS MODAL -->
+      @if (deleteModalStep() === 'options') {
+        <div class="delete-step-card m3-dialog-surface" (click)="$event.stopPropagation()">
+          <header class="step-card-header">
+            <h3 class="step-card-title dialog-headline">Delete the following {{ batchDeleteActive() ? selectedCount() + ' items' : 'item' }}</h3>
+            <button type="button" class="close-circle-btn m3-icon-btn" (click)="closeDeleteModal()" aria-label="Close">
+              <vidora-icon name="close"></vidora-icon>
+            </button>
+          </header>
+
+          <div class="step-card-body">
+            <!-- Video Preview Card -->
+            @if (!batchDeleteActive() && activeDeleteVideo(); as video) {
+              <div class="video-preview-card">
+                <div class="thumb-box">
+                  @if (video.thumbnail) {
+                    <img [src]="video.thumbnail" alt="" class="preview-thumb-img" />
+                  } @else {
+                    <div class="thumb-placeholder-box">
+                      <vidora-icon name="movie"></vidora-icon>
+                    </div>
+                  }
+                  @if (video.duration) {
+                    <span class="thumb-duration-badge">{{ formatDuration(video.duration) }}</span>
+                  }
+                </div>
+                <div class="preview-info-col">
+                  <h4 class="preview-title" [title]="video.title">{{ video.title }}</h4>
+                  <div class="meta-pills-row">
+                    <span class="meta-pill">{{ formatSize(video.size) }}</span>
+                    <span class="meta-pill">{{ formatDuration(video.duration) }}</span>
+                    <span class="meta-pill">{{ getVideoResolution(video) }}</span>
+                  </div>
+                </div>
+              </div>
+            } @else {
+              <div class="video-preview-card">
+                <div class="thumb-box">
+                  <div class="thumb-placeholder-box">
+                    <vidora-icon name="video_library"></vidora-icon>
+                  </div>
+                  <span class="thumb-duration-badge">{{ selectedCount() }}</span>
+                </div>
+                <div class="preview-info-col">
+                  <h4 class="preview-title">{{ selectedCount() }} Videos Selected</h4>
+                  <div class="meta-pills-row">
+                    <span class="meta-pill">Batch Deletion</span>
+                    <span class="meta-pill">{{ selectedCount() }} Files</span>
+                  </div>
+                </div>
+              </div>
+            }
+
+            <!-- Two Selectable Options -->
+            <div class="delete-options-group">
+              <!-- Option 1: Move to Recycle Bin -->
+              <div class="option-row-card" (click)="selectDeleteOption('recycle')" role="button" tabindex="0">
+                <div class="option-icon-box recycle-tint">
+                  <vidora-icon name="delete_outline"></vidora-icon>
+                </div>
+                <div class="option-content-col">
+                  <span class="option-main-title">{{ t('library.moveToBin', 'Move to Recycle Bin') }}</span>
+                  <span class="option-sub-desc">{{ t('library.moveToBinDesc', 'Restorable • Auto-purged after 30 days') }}</span>
+                </div>
+              </div>
+
+              <!-- Option 2: Permanently Delete -->
+              <div class="option-row-card danger-option" (click)="selectDeleteOption('permanent')" role="button" tabindex="0">
+                <div class="option-icon-box danger-tint">
+                  <vidora-icon name="delete_forever"></vidora-icon>
+                </div>
+                <div class="option-content-col">
+                  <span class="option-main-title danger-text">{{ t('library.permDelete', 'Permanently Delete') }}</span>
+                  <span class="option-sub-desc">{{ t('library.permDeleteDesc', 'Irreversible • Immediately erase from device') }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- STEP 2: CONFIRMATION MODAL -->
+      @if (deleteModalStep() === 'confirm') {
+        <div class="confirm-system-card m3-dialog-surface" (click)="$event.stopPropagation()">
+          <h3 class="system-confirm-title dialog-headline">
+            @if (deleteTargetMode() === 'recycle') {
+              {{ batchDeleteActive() ? 'Allow Vidora Player to move ' + selectedCount() + ' videos to bin?' : 'Allow Vidora Player to move this video to bin?' }}
+            } @else {
+              {{ batchDeleteActive() ? 'Allow Vidora Player to permanently delete ' + selectedCount() + ' videos?' : 'Allow Vidora Player to permanently delete this video?' }}
+            }
+          </h3>
+
+          <!-- Large Centered Thumbnail Preview -->
+          <div class="system-thumb-frame">
+            @if (!batchDeleteActive() && activeDeleteVideo(); as video) {
+              @if (video.thumbnail) {
+                <img [src]="video.thumbnail" alt="" class="system-thumb-img" />
+              } @else {
+                <div class="system-thumb-placeholder">
+                  <vidora-icon name="movie" class="size-40"></vidora-icon>
+                </div>
+              }
+            } @else {
+              @if (selectedVideos()[0]?.thumbnail) {
+                <img [src]="selectedVideos()[0].thumbnail" alt="" class="system-thumb-img" />
+              } @else {
+                <div class="system-thumb-placeholder">
+                  <vidora-icon name="video_library" class="size-40"></vidora-icon>
+                </div>
+              }
+            }
+          </div>
+
+          <!-- Deny / Allow Buttons -->
+          <div class="system-actions-row dialog-actions">
+            <button type="button" class="system-deny-btn m3-btn-outlined" (click)="closeDeleteModal()">
+              {{ t('library.deny', 'Deny') }}
+            </button>
+            <button
+              type="button"
+              class="system-allow-btn m3-btn-filled"
+              [class.danger-allow]="deleteTargetMode() === 'permanent'"
+              (click)="confirmDeleteAction()"
+            >
+              {{ t('library.allow', 'Allow') }}
+            </button>
+          </div>
+        </div>
+      }
+
+    </div>
+  }
+
+  <!-- Sort & Layout Bottom Sheet Modal -->
+  <app-sort-layout-sheet></app-sort-layout-sheet>
 
 </div>

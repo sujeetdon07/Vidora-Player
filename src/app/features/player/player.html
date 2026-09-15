@@ -3,45 +3,46 @@
   [class.night-mode]="isNightMode()"
   [class.player-locked]="isLocked()"
   [class.native-active]="!isWeb"
+  [class.theme-light]="isLight()"
+  [class.theme-dark]="!isLight()"
 >
 
   <!-- ========================================================= -->
-  <!-- BRIGHTNESS OVERLAY LAYER                                  -->
+  <!-- BRIGHTNESS OVERLAY LAYER (Web fallback only; native video brightness handled by ExoPlayer overlay) -->
   <!-- ========================================================= -->
-  <div 
-    class="brightness-overlay" 
-    [style.opacity]="1 - brightnessLevel()"
-  ></div>
+  @if (isWeb) {
+    <div 
+      class="brightness-overlay" 
+      [style.opacity]="1 - brightnessLevel()"
+      aria-hidden="true"
+    ></div>
+  }
 
   @if (isNightMode()) {
-    <div class="night-mode-overlay"></div>
+    <div class="night-mode-overlay" aria-hidden="true"></div>
   }
 
   <!-- ========================================================= -->
   <!-- NATIVE/WEB VIDEO VIEW CONTAINER                           -->
   <!-- ========================================================= -->
   <div
-    class="video-container"
-    (click)="handleVideoTap($event)"
-    (touchstart)="handleTouchStart($event)"
-    (touchmove)="handleTouchMove($event)"
-    (touchend)="handleTouchEnd()"
+    class="video-container player-gesture-surface"
+    (pointerdown)="onPointerDown($event)"
+    (pointermove)="onPointerMove($event)"
+    (pointerup)="onPointerUp($event)"
+    (pointercancel)="onPointerCancel($event)"
+    (pointerleave)="onPointerLeave($event)"
   >
-    <!-- Anchor where the PlayerService mounts either native ExoPlayer or fallback HTML5 video -->
+    <!-- Anchor where PlayerService mounts native ExoPlayer or fallback HTML5 video -->
     <div 
       #videoContainer 
       class="native-player-container"
-      [style.transform]="'rotate(' + rotationAngle() + 'deg)'"
+      [style.transform]="'scale(' + zoomScale() + ') rotate(' + rotationAngle() + 'deg)'"
       [style.transformOrigin]="'center'"
+      [style.filter]="isWeb ? 'brightness(' + brightnessLevel() + ')' : null"
     ></div>
-
-    <!-- CENTERED VIDEO-FRAME ADMOB NATIVE AD (Shown only when paused and not locked) -->
-    @if (!isPlaying() && !isLocked() && !showResumePrompt()) {
-    <div class="player-video-frame-ad-overlay" aria-label="Advertisement" (click)="$event.stopPropagation()">
-      <app-native-ad-card slotId="player_paused" [compact]="true" />
-    </div>
-    }
   </div>
+
 
   <!-- ========================================================= -->
   <!-- CUSTOM SUBTITLE CAPTIONS DISPLAY LAYER                    -->
@@ -58,221 +59,499 @@
   }
 
   <!-- ========================================================= -->
-  <!-- TEMPORARY GESTURE LEVEL INDICATORS                        -->
+  <!-- PROFESSIONAL COMPACT VERTICAL HUD (ALWAYS LEFT SIDE)      -->
   <!-- ========================================================= -->
-  @if (gestureVisible()) {
-    <div class="gesture-overlay">
-      <div class="gesture-indicator-card">
-        @if (gestureType() === 'volume') {
-          <span class="g-icon">🔊</span>
-          <span class="g-label">Volume</span>
-          <span class="g-val">{{ gestureValue() }}%</span>
-          <div class="g-progress-bar"><div class="fill" [style.width.%]="gestureValue()"></div></div>
-        }
-        @if (gestureType() === 'brightness') {
-          <span class="g-icon">☀️</span>
-          <span class="g-label">Brightness</span>
-          <span class="g-val">{{ gestureValue() }}%</span>
-          <div class="g-progress-bar"><div class="fill" [style.width.%]="gestureValue()"></div></div>
-        }
-        @if (gestureType() === 'seek') {
-          <span class="g-icon">↔</span>
-          <span class="g-label">Seek Preview</span>
-          <span class="g-val">
-            {{ formatTime(dragSeekTime()) }}
-          </span>
-          <p class="g-seek-delta">
-            ({{ gestureValue() >= 0 ? '+' : '' }}{{ Math.round(gestureValue()) }}s)
-          </p>
-        }
+  @if (activeVerticalHud(); as vHud) {
+    <div class="vertical-gesture-hud" [class.brightness-hud]="vHud.type === 'brightness'" [class.volume-hud]="vHud.type === 'volume'" aria-live="polite">
+      <div class="v-hud-card">
+        <div class="v-hud-icon">
+          @if (vHud.type === 'brightness') {
+            <vidora-icon name="brightness_6"></vidora-icon>
+          } @else if (vHud.percentage === 0) {
+            <vidora-icon name="volume_off"></vidora-icon>
+          } @else if (vHud.percentage < 50) {
+            <vidora-icon name="volume_down"></vidora-icon>
+          } @else {
+            <vidora-icon name="volume_up"></vidora-icon>
+          }
+        </div>
+        <div class="v-hud-value">{{ vHud.value }}</div>
+        <div class="v-hud-track">
+          <div class="v-hud-fill" [style.height.%]="vHud.percentage"></div>
+        </div>
       </div>
     </div>
   }
 
-  <!-- Double Tap Seek indicator animation layers -->
+  <!-- ========================================================= -->
+  <!-- UNIFIED PLAYER HUD / NOTIFICATION SYSTEM                  -->
+  <!-- ========================================================= -->
+  @if (activeHud(); as hud) {
+    <div class="player-unified-hud" aria-live="polite">
+      @if (hud.type === 'zoom') {
+        <!-- Minimal Zoom Display: Only percentage number in crisp white, no bars, no labels -->
+        <div class="hud-zoom-minimal">
+          <span class="zoom-num">{{ hud.value }}</span>
+        </div>
+      } @else {
+        <div class="hud-card" [class]="'hud-card-' + hud.type">
+          <!-- ICON BADGE WITH VIDORA SVG ICON -->
+          <div class="hud-icon-badge" [class.seek-icon]="hud.type === 'seek'">
+            @if (hud.type === 'seek') {
+              <vidora-icon name="fast_forward"></vidora-icon>
+            } @else if (hud.icon === 'speed') {
+              <vidora-icon name="speed"></vidora-icon>
+            } @else if (hud.icon === 'rotate') {
+              <vidora-icon name="screen_rotation"></vidora-icon>
+            } @else if (hud.icon === 'night') {
+              <vidora-icon name="dark_mode"></vidora-icon>
+            } @else if (hud.icon === 'sun') {
+              <vidora-icon name="light_mode"></vidora-icon>
+            } @else if (hud.icon === 'shuffle') {
+              <vidora-icon name="shuffle"></vidora-icon>
+            } @else if (hud.icon === 'repeat-one') {
+              <vidora-icon name="repeat_one"></vidora-icon>
+            } @else if (hud.icon === 'repeat' || hud.icon === 'repeat-all' || hud.icon === 'repeat-off') {
+              <vidora-icon name="repeat"></vidora-icon>
+            } @else if (hud.icon === 'mute') {
+              <vidora-icon name="volume_off"></vidora-icon>
+            } @else if (hud.icon === 'volume') {
+              <vidora-icon name="volume_up"></vidora-icon>
+            } @else if (hud.icon === 'screenshot') {
+              <vidora-icon name="photo_camera"></vidora-icon>
+            } @else if (hud.icon === 'audio') {
+              <vidora-icon name="music_note"></vidora-icon>
+            } @else if (hud.icon === 'subtitle') {
+              <vidora-icon name="subtitles"></vidora-icon>
+            } @else if (hud.icon === 'decoder') {
+              <vidora-icon name="memory"></vidora-icon>
+            } @else if (hud.icon === 'aspect') {
+              <vidora-icon name="crop_free"></vidora-icon>
+            } @else if (hud.icon === 'equalizer') {
+              <vidora-icon name="equalizer"></vidora-icon>
+            } @else if (hud.icon === 'timer') {
+              <vidora-icon name="timer"></vidora-icon>
+            } @else if (hud.icon === 'zoom') {
+              <vidora-icon name="zoom_in"></vidora-icon>
+            } @else if (hud.icon === 'warning') {
+              <vidora-icon name="warning"></vidora-icon>
+            } @else {
+              <vidora-icon name="info"></vidora-icon>
+            }
+          </div>
+
+          <!-- CONTENT AREA -->
+          <div class="hud-content-col">
+            @if (hud.label && hud.value) {
+              <div class="hud-text-stack">
+                <span class="hud-primary-label">{{ hud.label }}</span>
+                <span class="hud-value-label">{{ hud.value }}</span>
+              </div>
+            } @else {
+              <span class="hud-message-text">{{ hud.label || hud.value }}</span>
+            }
+            @if (hud.subtext) {
+              <span class="hud-subtext">{{ hud.subtext }}</span>
+            }
+          </div>
+
+          <!-- OPTIONAL TRACK / PERCENTAGE -->
+          @if (hud.percentage !== undefined) {
+            <div class="hud-bar-track">
+              <div class="hud-bar-fill" [style.width.%]="hud.percentage"></div>
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+
+  <!-- Double Tap Seek indicator animation ripples -->
   @if (doubleTapIndicator() === 'left') {
-    <div class="double-tap-ripple left">
+    <div class="double-tap-ripple left" aria-hidden="true">
       <div class="ripple-content">
-        <span class="ripple-icon">⏪</span>
+        <vidora-icon name="fast_rewind"></vidora-icon>
         <span>-{{ settings().doubleTapDuration }}s</span>
       </div>
     </div>
   }
   @if (doubleTapIndicator() === 'right') {
-    <div class="double-tap-ripple right">
+    <div class="double-tap-ripple right" aria-hidden="true">
       <div class="ripple-content">
         <span>+{{ settings().doubleTapDuration }}s</span>
-        <span class="ripple-icon">⏩</span>
+        <vidora-icon name="fast_forward"></vidora-icon>
       </div>
     </div>
   }
 
-  <!-- Long Press 2x speed indicator -->
+  <!-- Long Press 2x speed boost indicator -->
   @if (showSpeed2xIndicator()) {
-    <div class="longpress-speed-indicator">
-      <span>2.0x Playback Speed ⏩</span>
+    <div class="longpress-speed-indicator" aria-live="polite">
+      <vidora-icon name="fast_forward"></vidora-icon>
+      <span>2.0x Boost</span>
     </div>
   }
 
   <!-- ========================================================= -->
-  <!-- SCREEN LOCK / UNLOCK SINGLE OVERLAY BUTTON                -->
+  <!-- LOCKED SCREEN SHIELD & UPPER-CENTER LOCK/UNLOCK PILL HUD  -->
   <!-- ========================================================= -->
   @if (isLocked()) {
-    <button 
-      class="floating-unlock-btn" 
-      type="button" 
-      (click)="toggleLock()"
-      aria-label="Unlock screen"
-    >
-      🔒
-    </button>
+    <div 
+      class="locked-screen-shield" 
+      (click)="onLockedScreenInteraction()"
+      (touchstart)="onLockedScreenInteraction()"
+      aria-label="Screen is locked. Tap anywhere to show unlock instruction."
+    ></div>
+  }
+
+  @if (isLocked() && showUnlockButton()) {
+    <div class="lock-hud-container" (click)="$event.stopPropagation()">
+      <button 
+        type="button" 
+        class="lock-status-pill" 
+        [class.pill-unlock-mode]="lockPillMode() === 'unlock'"
+        [class.unlocking-feedback]="isUnlocking()"
+        [class.clickable-unlock]="lockPillMode() === 'unlock'"
+        (click)="lockPillMode() === 'unlock' ? requestUnlock() : null"
+        aria-label="Screen Lock Status"
+      >
+        <vidora-icon [name]="isUnlocking() ? 'lock_open' : 'lock'" class="lock-icon-svg"></vidora-icon>
+        <span class="lock-status-text">
+          {{ lockPillMode() === 'locked' ? 'Screen Locked' : 'Tap to Unlock' }}
+        </span>
+      </button>
+    </div>
   }
 
   <!-- ========================================================= -->
-  <!-- PLAYER OVERLAY INTERFACE                                  -->
+  <!-- MAIN PLAYER OVERLAY (SCREENSHOTS 1, 2, 3 REPLICATION)    -->
   <!-- ========================================================= -->
-  @if (!isLocked() && controlsVisible() && !showResumePrompt()) {
-    <div class="player-overlay" (click)="showControls()">
+  <div 
+    class="player-overlay" 
+    [class.visible]="controlsVisible() && !isLocked() && !showResumePrompt() && autoplayCountdown() === null"
+  >
+    
+    <!-- TOP HEADER AREA -->
+    <div class="player-top-section" (click)="$event.stopPropagation()">
       
-      <!-- TOP BAR CONTROLS -->
-      <div class="player-top-controls">
-        <button type="button" class="back-btn-overlay" (click)="goBack()">
-          <!-- SVG arrow left -->
-          <svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+      <!-- Top Control Bar (Back, Title, Audio, CC, HW, Aspect, Settings) -->
+      <header class="player-top-bar">
+        <!-- Back button -->
+        <button type="button" class="top-nav-btn m3-icon-btn" (click)="goBack()" aria-label="Go back">
+          <vidora-icon name="arrow_back"></vidora-icon>
         </button>
-        
-        <div class="title-meta">
-          <h2>{{ currentVideo?.title || 'No file selected' }}</h2>
+
+        <!-- Title -->
+        <div class="top-meta-block">
+          <h1 class="video-main-title">{{ currentVideo?.title || 'Playing Media' }}</h1>
         </div>
 
-        <div class="top-actions">
-          <!-- Audio Selection -->
-          <button type="button" class="ctrl-btn-top" (click)="toggleAudioSelector()" title="Audio tracks">
-            <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-          </button>
-          
-          <!-- CC selector toggle -->
-          <button type="button" class="ctrl-btn-top" [class.active]="isCaptionsEnabled()" (click)="toggleSubSelector()" title="Subtitles & Audio">
-            <svg viewBox="0 0 24 24"><path d="M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/></svg>
+        <!-- Right action icons -->
+        <div class="top-actions-cluster">
+          <!-- Audio track (musical note) -->
+          <button 
+            type="button" 
+            class="top-action-btn top-audio-btn m3-icon-btn" 
+            (click)="toggleAudioSelector()" 
+            title="Audio Tracks"
+            aria-label="Audio Tracks"
+          >
+            <vidora-icon name="music_note" [size]="18"></vidora-icon>
           </button>
 
-          <!-- HW decoder icon badge -->
-          <button type="button" class="hw-badge-top" (click)="toggleDecoderSelector()">
+          <!-- CC badge button (blue rounded badge) -->
+          <button 
+            type="button" 
+            class="top-cc-badge" 
+            [class.active]="isCaptionsEnabled()" 
+            (click)="toggleSubSelector()" 
+            title="Subtitles"
+            aria-label="Subtitles"
+          >
+            CC
+          </button>
+
+          <!-- HW decoder badge button (pill outline) -->
+          <button 
+            type="button" 
+            class="top-hw-badge" 
+            [class.badge-hw]="selectedDecoder() === 'HW'"
+            [class.badge-hwp]="selectedDecoder() === 'HW+'"
+            [class.badge-sw]="selectedDecoder() === 'SW'"
+            (click)="toggleDecoderSelector()" 
+            title="Select Decoder Mode"
+          >
             {{ selectedDecoder() }}
           </button>
 
-          <!-- Options -->
-          <button type="button" class="ctrl-btn-top" (click)="toggleInfoModal()" title="Information">
-            <svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2v6c0 1.1.9 2 2 2s2-.9 2-2v-6c0-1.1-.9-2-2-2z"/></svg>
+
+          <!-- Settings gear icon -->
+          <button 
+            type="button" 
+            class="top-action-btn top-gear-btn m3-icon-btn" 
+            [class.active]="showMoreMenu()"
+            (click)="toggleMoreMenu()" 
+            title="Settings"
+            aria-label="Settings"
+          >
+            <vidora-icon name="settings" [size]="19"></vidora-icon>
+          </button>
+        </div>
+      </header>
+
+      <!-- Quick Tools Strip (Directly beneath Top Bar) -->
+      <div class="quick-tools-strip-container">
+        <div class="tools-strip" [class.expanded]="isToolsExpanded()">
+          <!-- 1. Mute -->
+          <button type="button" class="tool-item" (click)="toggleMute()">
+            <div class="tool-icon">
+              <vidora-icon [name]="(isMuted() || volume() === 0) ? 'volume_off' : 'volume_up'"></vidora-icon>
+            </div>
+            <span class="tool-label">{{ isMuted() ? 'Unmute' : 'Mute' }}</span>
+          </button>
+
+          <!-- 2. 1x -->
+          <button type="button" class="tool-item" (click)="cycleSpeed()">
+            <div class="tool-icon">
+              <vidora-icon name="speed"></vidora-icon>
+            </div>
+            <span class="tool-label">{{ playbackSpeed() }}x</span>
+          </button>
+
+          <!-- 3. Rotate -->
+          <button type="button" class="tool-item" (click)="cycleOrientation()">
+            <div class="tool-icon">
+              <vidora-icon name="screen_rotation"></vidora-icon>
+            </div>
+            <span class="tool-label">Rotate</span>
+          </button>
+
+          <!-- 4. Snap -->
+          <button type="button" class="tool-item" (click)="takeScreenshot()">
+            <div class="tool-icon">
+              <vidora-icon name="photo_camera"></vidora-icon>
+            </div>
+            <span class="tool-label">Snap</span>
+          </button>
+
+          <!-- 5. Auto Orientation Lock (At place of Night mode) -->
+          <button 
+            type="button" 
+            class="tool-item" 
+            (click)="toggleOrientationLock()" 
+            [title]="isOrientationLocked() ? 'Orientation Locked (Tap for Auto-Rotate)' : 'Auto-Rotate (Tap to Lock Orientation)'"
+            [attr.aria-label]="isOrientationLocked() ? 'Orientation Locked' : 'Auto Orientation'"
+          >
+            <div class="tool-icon" [class.active-accent]="isOrientationLocked()">
+              <vidora-icon [name]="isOrientationLocked() ? 'screen_lock_rotation' : 'screen_rotation'"></vidora-icon>
+            </div>
+            <span class="tool-label">{{ isOrientationLocked() ? 'Locked' : 'Auto' }}</span>
+          </button>
+
+          <!-- Hidden tools that expand on click -->
+          @if (isToolsExpanded()) {
+            <!-- 6. Night (Shifted inside expansion after lock orientation) -->
+            <button type="button" class="tool-item" (click)="toggleNightMode()" title="Toggle Night Mode">
+              <div class="tool-icon" [class.active-accent]="isNightMode()">
+                <vidora-icon name="dark_mode"></vidora-icon>
+              </div>
+              <span class="tool-label">Night</span>
+            </button>
+
+            <!-- 7. Loop (Three State Cycle: Off -> Repeat One -> Repeat All) -->
+            <button type="button" class="tool-item" (click)="toggleRepeat()">
+              <div class="tool-icon" [class.active-accent]="repeatMode() !== 'off'">
+                <vidora-icon [name]="repeatMode() === 'one' ? 'repeat_one' : 'repeat'"></vidora-icon>
+              </div>
+              <span class="tool-label">
+                {{ repeatMode() === 'one' ? 'Repeat 1' : repeatMode() === 'all' ? 'Repeat All' : 'Loop' }}
+              </span>
+            </button>
+
+            <!-- 8. EQ -->
+            <button type="button" class="tool-item" (click)="toggleEqualizerModal()">
+              <div class="tool-icon" [class.active-accent]="equalizerData()?.enabled">
+                <vidora-icon name="equalizer"></vidora-icon>
+              </div>
+              <span class="tool-label">EQ</span>
+            </button>
+
+            <!-- 9. Shuffle -->
+            <button type="button" class="tool-item" (click)="toggleShuffle()">
+              <div class="tool-icon" [class.active-accent]="isShuffleEnabled()">
+                <vidora-icon name="shuffle"></vidora-icon>
+              </div>
+              <span class="tool-label">Shuffle</span>
+            </button>
+
+            <!-- 10. A-B -->
+            <button type="button" class="tool-item" (click)="toggleABRepeat()">
+              <div class="tool-icon" [class.active-accent]="abPointA() !== null">
+                <vidora-icon name="repeat_on"></vidora-icon>
+              </div>
+              <span class="tool-label">A-B</span>
+            </button>
+          }
+
+          <!-- Expand / Collapse button shifted at the VERY LAST position -->
+          <button 
+            type="button" 
+            class="chevron-toggle-btn m3-icon-btn" 
+            [class.highlighted]="isToolsExpanded()" 
+            (click)="$event.stopPropagation(); toggleToolsExpanded()" 
+            [attr.aria-label]="isToolsExpanded() ? 'Collapse tools' : 'Expand tools'"
+          >
+            <vidora-icon [name]="isToolsExpanded() ? 'chevron_left' : 'chevron_right'" [size]="24"></vidora-icon>
           </button>
         </div>
       </div>
 
-      <!-- CENTER OVERLAY UTILITY BAR BAR -->
-      <div class="center-utility-row">
-        @if (showUtilityBar()) {
-          <div class="utility-bar">
-            <!-- 1. Equalizer / Settings circular button -->
-            <button class="util-btn" (click)="toggleSettings()" title="Equalizer">
-              <svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zm0-12v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
-            </button>
+    </div>
 
-            <!-- 2. Speed selector (displays current rate like 1X) -->
-            <button class="util-btn speed-indicator-btn" (click)="toggleSpeedSelector()" title="Playback Speed">
-              {{ playbackSpeed() }}x
-            </button>
+    <!-- BOTTOM CONTROL SECTION (TIMELINE & PLAYER BUTTONS) -->
+    <footer class="player-bottom-bar" (click)="$event.stopPropagation()">
+      
+      <!-- SEEK BAR ROW (EXACT SCREENSHOT REPLICATION) -->
+      <div class="seek-row">
+        <!-- Elapsed time -->
+        <span class="time-readout">{{ formatTime(sliderValue()) }}</span>
 
-            <!-- 3. Frame / Aspect ratio selector circular button -->
-            <button class="util-btn" (click)="toggleAspectSelector()" title="Aspect Ratio">
-              <svg viewBox="0 0 24 24"><path d="M15 21h5c1.1 0 2-.9 2-2v-5h-2v4h-3v3zM9 21H4c-1.1 0-2-.9-2-2v-5h2v4h3v3zM22 10V5c0-1.1-.9-2-2-2h-5v2h3v3h2zM9 3H4c-1.1 0-2 .9-2 2v5h2V6h3V3z"/></svg>
-            </button>
+        <!-- Slider with glowing cyan thumb -->
+        <div class="seek-slider-track-wrap">
+          <div class="seek-track-bg"></div>
+          <div 
+            class="seek-progress-fill" 
+            [style.width.%]="duration() > 0 ? Math.min(100, (sliderValue() / duration()) * 100) : 0"
+          ></div>
+          <input 
+            type="range" 
+            min="0" 
+            [max]="duration() || 0" 
+            step="any"
+            [value]="sliderValue()" 
+            (input)="onSeekInput($event)" 
+            (change)="onSeekChange($event)"
+            class="screenshot-seek-slider"
+            aria-label="Video Seek Timeline"
+          />
+        </div>
 
-            <!-- 4. Headphones / Background audio play toggle -->
-            <button class="util-btn" (click)="toggleNightMode()" [class.active]="isNightMode()" title="Night Mode">
-              <svg viewBox="0 0 24 24"><path d="M12 22c5.52 0 10-4.48 10-10S17.52 2 12 2 2 6.48 2 12s4.48 10 10 10zm0-18c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6 2.69-6 6-6z"/></svg>
-            </button>
-
-            <!-- 5. Rotation button -->
-            <button class="util-btn rotation-toggle" (click)="toggleRotation()" title="Rotate video 90°">
-              <svg viewBox="0 0 24 24"><path d="M16.48 12.52c.05-.17.07-.34.07-.52 0-.85-.53-1.57-1.28-1.87L12 8.78V4.83c0-.45-.54-.67-.85-.35L6.34 9.3c-.2.2-.2.51 0 .71l4.81 4.81c.31.31.85.09.85-.35v-3.79l2.45.98c.38.15.65.51.65.92 0 .09-.01.18-.04.26l-1.07 3.2c-.12.35.07.73.41.85s.73-.07.85-.41l1.07-3.26z"/></svg>
-            </button>
-          </div>
-        }
-        <!-- Collapse / Expand chevron trigger -->
-        <button class="collapse-trigger" (click)="toggleUtilityBar()" [title]="showUtilityBar() ? 'Collapse settings' : 'Expand settings'">
-          {{ showUtilityBar() ? '‹' : '›' }}
-        </button>
+        <!-- Total duration -->
+        <span class="time-readout">{{ formatTime(duration()) }}</span>
       </div>
 
-      <!-- BOTTOM BAR CONTROLS -->
-      <div class="player-bottom-controls">
+      <!-- MAIN CONTROLS ROW -->
+      <div class="controls-row">
         
-        <!-- Progress Range row (blue colors seek slider) -->
-        <div class="progress-row">
-          <span class="time-label">{{ formatTime(currentTime()) }}</span>
-          
-          <div class="seek-slider-container">
-            <input 
-              type="range" 
-              min="0" 
-              [max]="duration() || 0" 
-              [value]="currentTime()" 
-              (input)="onSeekInput($event)" 
-              (change)="onSeekChange($event)"
-              class="seek-slider-blue"
-              aria-label="Seek timeline"
-            />
-          </div>
-          
-          <span class="time-label">{{ formatTime(duration()) }}</span>
+        <!-- Left: Lock button in circle -->
+        <div class="controls-left">
+          <button 
+            type="button" 
+            class="circle-btn lock-btn" 
+            (click)="toggleLock()" 
+            title="Lock Screen"
+            aria-label="Lock screen"
+          >
+            <vidora-icon name="lock" [size]="26"></vidora-icon>
+          </button>
         </div>
 
-        <!-- Controls Toolbar row -->
-        <div class="toolbar-row">
-          
-          <!-- Bottom Left (padlock button) -->
-          <div class="tool-group left">
-            <button type="button" class="tool-btn-bottom lock-toggle" (click)="toggleLock()" title="Lock screen">
-              🔒
-            </button>
-          </div>
+        <!-- Center: Playback Navigation Cluster (Centered on screen) -->
+        <div class="controls-center">
+          <!-- Previous (Left seek button) -->
+          <button 
+            type="button" 
+            class="nav-icon-btn seek-nav-btn prev-btn" 
+            [disabled]="!canGoPrevious()" 
+            (click)="playPrevious()" 
+            title="Previous Video"
+            aria-label="Previous Video"
+          >
+            <vidora-icon name="skip_previous" [size]="34"></vidora-icon>
+          </button>
 
-          <!-- Bottom Center (Prev, Rewind, Play/Pause, Forward, Next) -->
-          <div class="tool-group center">
-            <button type="button" class="playback-btn-bottom prev" [disabled]="!canGoPrevious()" (click)="playPrevious()" aria-label="Previous">
-              <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
-            </button>
-            
-            <button type="button" class="play-pause-btn-bottom" (click)="togglePlay()" [aria-label]="isPlaying() ? 'Pause' : 'Play'">
-              @if (isPlaying()) {
-                <!-- Pause Icon SVG -->
-                <svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-              } @else {
-                <!-- Play Icon SVG -->
-                <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-              }
-            </button>
+          <!-- Center Play / Pause circular outline -->
+          <button 
+            type="button" 
+            class="circle-btn play-pause-btn" 
+            (click)="togglePlay()" 
+            [attr.aria-label]="isPlaying() ? 'Pause' : 'Play'"
+          >
+            <vidora-icon [name]="isPlaying() ? 'pause' : 'play_arrow'" class="play-glyph" [size]="40"></vidora-icon>
+          </button>
 
-            <button type="button" class="playback-btn-bottom next" [disabled]="!canGoNext()" (click)="playNext()" aria-label="Next">
-              <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-            </button>
-          </div>
+          <!-- Next -->
+          <button 
+            type="button" 
+            class="nav-icon-btn seek-nav-btn next-btn" 
+            [disabled]="!canGoNext()" 
+            (click)="playNext()" 
+            title="Next Video"
+            aria-label="Next Video"
+          >
+            <vidora-icon name="skip_next" [size]="34"></vidora-icon>
+          </button>
+        </div>
 
-          <!-- Bottom Right (Subtitles track selection shortcut, PIP) -->
-          <div class="tool-group right">
-            <!-- Crop aspect Mode -->
-            <button type="button" class="tool-btn-bottom" (click)="toggleAspectSelector()" title="Resize aspect">
-              <svg viewBox="0 0 24 24"><path d="M7 19h10V5H7v14zm0-16h10c1.1 0 2 .9 2 2v14c0 1.1-.9 2-2 2H7c-1.1 0-2-.9-2-2V5c0-1.1.9-2 2-2z"/></svg>
-            </button>
-            <!-- Screen Orientation landscape toggle -->
-            <button type="button" class="tool-btn-bottom" (click)="playerService.toggleFullscreen()" title="Rotate Screen / Landscape Mode">
-              <svg viewBox="0 0 24 24"><path d="M7 19h10V5H7v14zm0-16h10c1.1 0 2 .9 2 2v14c0 1.1-.9 2-2 2H7c-1.1 0-2-.9-2-2V5c0-1.1.9-2 2-2z" transform="rotate(90 12 12)"/></svg>
-            </button>
-          </div>
+        <!-- Right: Actions Group -->
+        <div class="controls-right">
+          <!-- Aspect / Square icon -->
+          <button 
+            type="button" 
+            class="nav-icon-btn aspect-btn" 
+            (click)="cycleScreenMode()" 
+            title="Screen Fit Mode"
+            aria-label="Screen Fit Mode"
+          >
+            <vidora-icon name="crop_free" [size]="26"></vidora-icon>
+          </button>
+
+          <!-- Picture-in-Picture (PiP) Floating Player -->
+          <button 
+            type="button" 
+            class="nav-icon-btn pip-btn" 
+            (click)="togglePiP()" 
+            title="Picture in Picture"
+            aria-label="Picture in Picture"
+          >
+            <vidora-icon name="picture_in_picture_alt" [size]="26"></vidora-icon>
+          </button>
         </div>
 
       </div>
 
+    </footer>
+
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- CENTER PAUSE BANNER AD (REQUIREMENT 4)                    -->
+  <!-- ONLY when explicitly paused by user via pause button      -->
+  <!-- Explicit close (X) allows clean frame viewing/screenshots -->
+  <!-- Automatically vanishes when playback is resumed           -->
+  <!-- ========================================================= -->
+  @if (shouldShowPauseAd()) {
+    <div class="player-pause-ad-overlay" (click)="$event.stopPropagation()">
+      <div class="player-pause-ad-card" (click)="$event.stopPropagation()">
+        <div class="pause-ad-header">
+          <div class="ad-badge-wrap">
+            <span class="ad-badge-tag">AD</span>
+            <span class="ad-sponsored-text">Sponsored</span>
+          </div>
+          <button 
+            type="button" 
+            class="close-pause-ad-btn" 
+            (click)="dismissPauseAd(); $event.stopPropagation()"
+            title="Close Ad to inspect video frame"
+            aria-label="Close Ad"
+          >
+            <vidora-icon name="close" [size]="16"></vidora-icon>
+          </button>
+        </div>
+        <div class="pause-ad-content">
+          <app-native-ad-card slotId="player_paused" [compact]="true" />
+        </div>
+      </div>
     </div>
   }
 
@@ -280,105 +559,213 @@
   <!-- RESUME PLAYBACK PROMPT MODAL                              -->
   <!-- ========================================================= -->
   @if (showResumePrompt()) {
-    <div class="dialog-backdrop">
-      <div class="glassmorphic-card">
-        <h3>Resume Watch</h3>
-        <p>Would you like to resume from where you left off?</p>
-        <span class="resume-time">Saved Position: {{ formatTime(historyService.getProgress(currentVideo?.id || '')) }}</span>
+    <div class="sheet-backdrop resume-watch-backdrop" (click)="restartVideo()">
+      <div class="sheet-card center-card resume-watch-card" (click)="$event.stopPropagation()">
+        <h3 class="resume-card-title">{{ t('player.resumeWatch', 'Resume Watch') }}</h3>
+        <p class="resume-card-desc">{{ t('player.resumePrompt', 'Would you like to resume from where you left off?') }}</p>
+        <div class="resume-saved-box">
+          {{ t('player.savedPosition', 'Saved Position') }}: {{ formatTime(historyService.getProgress(currentVideo?.id || '')) }}
+        </div>
         
-        <div class="card-buttons">
-          <button class="primary" (click)="resumeVideo()">Resume Playback</button>
-          <button class="secondary" (click)="restartVideo()">Restart Fresh</button>
+        <div class="resume-action-stack">
+          <button type="button" class="btn-resume-playback" (click)="resumeVideo()">{{ t('player.resumePlayback', 'Resume Playback') }}</button>
+          <button type="button" class="btn-restart-fresh" (click)="restartVideo()">{{ t('player.restartFresh', 'Restart Fresh') }}</button>
         </div>
       </div>
     </div>
   }
 
   <!-- ========================================================= -->
-  <!-- AUTOPLAY NEXT COUNTDOWN CARD                              -->
+  <!-- UP NEXT VIDEO AUTOPLAY MODAL (SCREENSHOT SPEC)            -->
   <!-- ========================================================= -->
   @if (autoplayCountdown() !== null) {
-    <div class="dialog-backdrop">
-      <div class="glassmorphic-card autoplay-card">
-        <span class="eyebrow">UP NEXT</span>
-        <h3>{{ playlist()[currentIndex + 1]?.title || 'Next video' }}</h3>
-        
-        <div class="countdown-circle">
-          <span class="num">{{ autoplayCountdown() }}</span>
+    <div class="sheet-backdrop up-next-backdrop" (click)="clearAutoplayCountdown()">
+      <div class="sheet-card center-card up-next-card" (click)="$event.stopPropagation()">
+        <!-- Label -->
+        <span class="up-next-label">{{ t('player.upNext', 'UP NEXT') }}</span>
+
+        <!-- Next Video Title -->
+        <h3 class="up-next-title" [title]="upNextVideo()?.title || currentVideo?.title || 'Next Video'">
+          {{ upNextVideo()?.title || currentVideo?.title || 'Next Video' }}
+        </h3>
+
+        <!-- Circular Countdown Ring -->
+        <div class="countdown-ring-wrapper">
+          <svg class="countdown-ring-svg" viewBox="0 0 68 68">
+            <circle
+              class="countdown-ring-track"
+              cx="34"
+              cy="34"
+              r="28"
+            />
+            <circle
+              class="countdown-ring-progress"
+              cx="34"
+              cy="34"
+              r="28"
+              [style.strokeDashoffset]="getCountdownDashoffset()"
+            />
+          </svg>
+          <span class="countdown-number">{{ autoplayCountdown() }}</span>
         </div>
 
-        <div class="card-buttons">
-          <button class="primary" (click)="clearAutoplayCountdown(); playNext()">Play Now</button>
-          <button class="secondary" (click)="clearAutoplayCountdown()">Cancel</button>
+        <!-- Action Buttons -->
+        <div class="up-next-actions">
+          <button type="button" class="btn-play-now" (click)="playNowNext()">
+            {{ t('player.playNow', 'Play Now') }}
+          </button>
+          <button type="button" class="btn-cancel-next" (click)="clearAutoplayCountdown()">
+            {{ t('common.cancel', 'Cancel') }}
+          </button>
         </div>
       </div>
     </div>
   }
 
   <!-- ========================================================= -->
-  <!-- SUBTITLE SELECTOR SETTINGS PANEL                          -->
+  <!-- AUDIO TRACK SELECTOR MODAL (SCREENSHOT SPEC)              -->
   <!-- ========================================================= -->
-  @if (showSubSelector()) {
-    <div class="options-drawer-backdrop" (click)="toggleSubSelector()">
-      <div class="options-drawer" (click)="$event.stopPropagation()">
-        <header class="drawer-head">
-          <h3>Subtitle & Captions</h3>
-          <button class="close" (click)="toggleSubSelector()">✕</button>
+  @if (showAudioSelector()) {
+    <div class="sheet-backdrop audio-track-backdrop" (click)="showAudioSelector.set(false)">
+      <div class="sheet-card center-card audio-track-card" (click)="$event.stopPropagation()">
+        <!-- Header with Back Arrow Button -->
+        <header class="audio-track-header">
+          <button type="button" class="audio-track-back-btn" (click)="showAudioSelector.set(false)" aria-label="Go back" title="Go back">
+            <vidora-icon name="arrow_back"></vidora-icon>
+          </button>
+          <h3 class="audio-track-title">{{ t('player.audioTrack', 'Audio Track') }}</h3>
         </header>
 
-        <div class="drawer-body">
-          <div class="drawer-row file-loader">
-            <span class="row-label">Caption Track</span>
-            <div class="track-picker-row">
+        <!-- Radio Options Stack -->
+        <div class="audio-track-list">
+          <!-- Dynamic / Detected Audio Tracks -->
+          @for (track of displayedAudioTracks(); track track.index) {
+            <div 
+              class="audio-track-row" 
+              [class.selected]="isAudioTrackSelected(track)"
+              (click)="selectTrack(track)"
+            >
+              <div class="audio-radio-circle" [class.active]="isAudioTrackSelected(track)">
+                @if (isAudioTrackSelected(track)) {
+                  <div class="audio-radio-dot"></div>
+                }
+              </div>
+              <div class="audio-track-label">
+                <span class="audio-track-name">{{ getAudioTrackDisplayName(track) }}</span>
+                @if (getAudioTrackLanguageBadge(track)) {
+                  <span class="audio-track-source">({{ getAudioTrackLanguageBadge(track) }})</span>
+                }
+              </div>
+            </div>
+          }
+
+          <!-- Disable Audio Option -->
+          <div 
+            class="audio-track-row" 
+            [class.selected]="isAudioDisabled()"
+            (click)="toggleDisableAudio()"
+          >
+            <div class="audio-radio-circle" [class.active]="isAudioDisabled()">
+              @if (isAudioDisabled()) {
+                <div class="audio-radio-dot"></div>
+              }
+            </div>
+            <div class="audio-track-label">
+              <span class="audio-track-name">{{ t('player.disableAudio', 'Disable') }}</span>
+            </div>
+          </div>
+
+          <!-- Use SW Audio Decoder Option -->
+          <div 
+            class="audio-track-row" 
+            [class.selected]="useSwAudioDecoder()"
+            (click)="toggleSwAudioDecoder()"
+          >
+            <div class="audio-radio-circle" [class.active]="useSwAudioDecoder()">
+              @if (useSwAudioDecoder()) {
+                <div class="audio-radio-dot"></div>
+              }
+            </div>
+            <div class="audio-track-label">
+              <span class="audio-track-name">{{ t('player.swAudio', 'Use SW audio decoder') }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- SUBTITLE & CAPTIONS DRAWER                                -->
+  <!-- ========================================================= -->
+  @if (showSubSelector()) {
+    <div class="sheet-backdrop sub-modal-backdrop" (click)="showSubSelector.set(false)">
+      <div class="sheet-card center-card sub-modal-card" (click)="$event.stopPropagation()">
+        <header class="sheet-header sub-modal-header">
+          <div class="header-title-group">
+            <vidora-icon name="subtitles"></vidora-icon>
+            <h3>{{ t('player.subtitlesCaptions', 'Subtitles & Captions') }}</h3>
+          </div>
+          <button type="button" class="sheet-close-btn" (click)="showSubSelector.set(false)" aria-label="Close">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
+        </header>
+
+        <div class="sheet-scroll-body sub-modal-body">
+          <div class="sheet-row flex-between">
+            <span class="row-label">{{ t('player.displayCaptions', 'Display Captions') }}</span>
+            <button 
+              type="button" 
+              class="royal-toggle-switch" 
+              [class.checked]="isCaptionsEnabled()" 
+              (click)="isCaptionsEnabled.set(!isCaptionsEnabled())"
+            >
+              <div class="toggle-handle"></div>
+            </button>
+          </div>
+
+          <div class="sheet-row">
+            <span class="row-label">{{ t('player.captionFile', 'Caption File') }}</span>
+            <div class="sub-file-actions">
               @if (activeSubfileName()) {
-                <span class="loaded-name">{{ activeSubfileName() }}</span>
-                <button class="unload-btn" (click)="clearLoadedSubtitles()">Turn Off</button>
+                <span class="loaded-sub-name">{{ activeSubfileName() }}</span>
+                <button type="button" class="btn-sub-turnoff" (click)="clearLoadedSubtitles()">{{ t('common.delete', 'Remove') }}</button>
               } @else {
-                <button class="load-btn" (click)="pickSubtitleFile()">📂 Load SRT/VTT file</button>
+                <button type="button" class="btn-sub-load" (click)="pickSubtitleFile()">
+                  <vidora-icon name="folder_open" style="font-size: 18px; vertical-align: middle;"></vidora-icon> {{ t('player.importSubtitles', 'Import .SRT / .VTT') }}
+                </button>
               }
             </div>
           </div>
 
-          <div class="drawer-row">
-            <span class="row-label">Enable Captions</span>
-            <div class="switch" [class.active]="isCaptionsEnabled()" (click)="isCaptionsEnabled.set(!isCaptionsEnabled())">
-              <div class="thumb"></div>
+          <div class="sheet-row flex-between">
+            <span class="row-label">{{ t('player.syncOffset', 'Sync Offset') }}</span>
+            <div class="offset-stepper">
+              <button type="button" class="stepper-btn" (click)="adjustSubDelay(-0.5)">-0.5s</button>
+              <span class="stepper-val">{{ subtitleDelay() >= 0 ? '+' : '' }}{{ subtitleDelay().toFixed(1) }}s</span>
+              <button type="button" class="stepper-btn" (click)="adjustSubDelay(0.5)">+0.5s</button>
             </div>
           </div>
 
-          <div class="drawer-row">
-            <span class="row-label">Subtitle Sync Delay</span>
-            <div class="sync-actions">
-              <button (click)="adjustSubDelay(-0.5)">-0.5s</button>
-              <span class="delay-val">{{ subtitleDelay() >= 0 ? '+' : '' }}{{ subtitleDelay().toFixed(1) }}s</span>
-              <button (click)="adjustSubDelay(0.5)">+0.5s</button>
+          @if (realSubtitleTracks().length > 0) {
+            <div class="sheet-section-title">{{ t('player.embeddedTracks', 'Embedded Tracks') }}</div>
+            <div class="selection-list">
+              @for (sub of realSubtitleTracks(); track sub.index) {
+                <button 
+                  type="button" 
+                  class="selection-item" 
+                  [class.selected]="sub.isSelected"
+                  (click)="isCaptionsEnabled.set(true)"
+                >
+                  <span class="check-mark">
+                    @if (sub.isSelected) {
+                      <vidora-icon name="check"></vidora-icon>
+                    }
+                  </span>
+                  <span class="item-title">{{ sub.name }}</span>
+                </button>
+              }
             </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  }
-
-  <!-- ========================================================= -->
-  <!-- AUDIO TRACKS SELECTOR PANEL                               -->
-  <!-- ========================================================= -->
-  @if (showAudioSelector()) {
-    <div class="options-drawer-backdrop" (click)="toggleAudioSelector()">
-      <div class="options-drawer list-drawer" (click)="$event.stopPropagation()">
-        <header class="drawer-head">
-          <h3>Select Audio Track</h3>
-          <button class="close" (click)="toggleAudioSelector()">✕</button>
-        </header>
-        <div class="drawer-body list-body">
-          @for (track of realAudioTracks(); track track.index) {
-            <button 
-              class="track-item" 
-              [class.active]="track.isSelected"
-              (click)="selectTrack(track)"
-            >
-              <span class="check">{{ track.isSelected ? '✓' : '' }}</span>
-              <span class="name">{{ track.name }}</span>
-            </button>
           }
         </div>
       </div>
@@ -386,78 +773,984 @@
   }
 
   <!-- ========================================================= -->
-  <!-- DECODER SELECTOR PANEL                                    -->
+  <!-- DECODER SELECTOR MODAL (SCREENSHOT SPEC)                  -->
   <!-- ========================================================= -->
   @if (showDecoderSelector()) {
-    <div class="options-drawer-backdrop" (click)="toggleDecoderSelector()">
-      <div class="options-drawer list-drawer" (click)="$event.stopPropagation()">
-        <header class="drawer-head">
-          <h3>Select Decoder</h3>
-          <button class="close" (click)="toggleDecoderSelector()">✕</button>
-        </header>
-        <div class="drawer-body list-body">
-          @for (mode of ['HW', 'SW', 'HW+']; track mode) {
-            <button 
-              class="track-item" 
-              [class.active]="selectedDecoder() === mode"
-              (click)="selectDecoder(mode)"
-            >
-              <span class="check">{{ selectedDecoder() === mode ? '✓' : '' }}</span>
-              <span class="name">{{ mode }} Decoder ({{ mode === 'SW' ? 'Software' : 'Hardware Acceleration' }})</span>
-            </button>
-          }
+    <div class="sheet-backdrop decoder-backdrop" (click)="showDecoderSelector.set(false)">
+      <div class="sheet-card center-card decoder-modal-card" (click)="$event.stopPropagation()">
+        <!-- Header -->
+        <h3 class="decoder-modal-title">{{ t('player.selectDecoder', 'Select Decoder') }}</h3>
+        <p class="decoder-modal-subtitle">{{ t('player.chooseDecoderEngine', 'Choose video rendering acceleration engine') }}</p>
+
+        <!-- Options List -->
+        <div class="decoder-options-list">
+          <!-- 1. HW Decoder -->
+          <div 
+            class="decoder-option-item" 
+            [class.selected]="selectedDecoder() === 'HW'"
+            (click)="selectDecoder('HW')"
+          >
+            <div class="decoder-option-texts">
+              <span class="decoder-option-name">{{ t('player.hwDecoder', 'HW decoder') }}</span>
+              <span class="decoder-option-desc">{{ t('player.hwDecoderDesc', 'Hardware acceleration (Recommended)') }}</span>
+            </div>
+            @if (selectedDecoder() === 'HW') {
+              <vidora-icon name="check" style="color: var(--md-sys-color-primary, #38bdf8);"></vidora-icon>
+            }
+          </div>
+
+          <!-- 2. HW+ Decoder -->
+          <div 
+            class="decoder-option-item" 
+            [class.selected]="selectedDecoder() === 'HW+'"
+            (click)="selectDecoder('HW+')"
+          >
+            <div class="decoder-option-texts">
+              <span class="decoder-option-name">{{ t('player.hwPlusDecoder', 'HW+ decoder') }}</span>
+              <span class="decoder-option-desc">{{ t('player.hwPlusDecoderDesc', 'Hardware+ MediaCodec async engine') }}</span>
+            </div>
+            @if (selectedDecoder() === 'HW+') {
+              <vidora-icon name="check" style="color: #a855f7;"></vidora-icon>
+            }
+          </div>
+
+          <!-- 3. SW Decoder -->
+          <div 
+            class="decoder-option-item" 
+            [class.selected]="selectedDecoder() === 'SW'"
+            (click)="selectDecoder('SW')"
+          >
+            <div class="decoder-option-texts">
+              <span class="decoder-option-name">{{ t('player.swDecoderOnly', 'SW decoder only') }}</span>
+              <span class="decoder-option-desc">{{ t('player.swDecoderDesc', 'Software CPU decoding fallback') }}</span>
+            </div>
+            @if (selectedDecoder() === 'SW') {
+              <vidora-icon name="check" style="color: #f97316;"></vidora-icon>
+            }
+          </div>
         </div>
+
+        <!-- Cancel Action Button -->
+        <button type="button" class="btn-cancel-decoder m3-btn-tonal" (click)="showDecoderSelector.set(false)">
+          {{ t('common.cancel', 'Cancel') }}
+        </button>
       </div>
     </div>
   }
 
   <!-- ========================================================= -->
-  <!-- PLAYBACK SPEED SELECTOR PANEL                            -->
-  <!-- ========================================================= -->
-  @if (showSpeedSelector()) {
-    <div class="options-drawer-backdrop" (click)="toggleSpeedSelector()">
-      <div class="options-drawer list-drawer" (click)="$event.stopPropagation()">
-        <header class="drawer-head">
-          <h3>Playback Speed</h3>
-          <button class="close" (click)="toggleSpeedSelector()">✕</button>
-        </header>
-        <div class="drawer-body list-body">
-          @for (rate of [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3, 4]; track rate) {
-            <button 
-              class="track-item" 
-              [class.active]="playbackSpeed() === rate"
-              (click)="selectSpeed(rate)"
-            >
-              <span class="check">{{ playbackSpeed() === rate ? '✓' : '' }}</span>
-              <span class="name">{{ rate === 1 ? '1.0x (Normal)' : rate + 'x' }}</span>
-            </button>
-          }
-        </div>
-      </div>
-    </div>
-  }
-
-  <!-- ========================================================= -->
-  <!-- ASPECT RATIO SELECTOR PANEL                              -->
+  <!-- SCREEN SIZE / FIT MODE DRAWER                             -->
   <!-- ========================================================= -->
   @if (showAspectSelector()) {
-    <div class="options-drawer-backdrop" (click)="toggleAspectSelector()">
-      <div class="options-drawer list-drawer" (click)="$event.stopPropagation()">
-        <header class="drawer-head">
-          <h3>Aspect Ratio</h3>
-          <button class="close" (click)="toggleAspectSelector()">✕</button>
+    <div class="sheet-backdrop" (click)="showAspectSelector.set(false)">
+      <div class="bottom-sheet" (click)="$event.stopPropagation()">
+        <header class="sheet-header">
+          <div class="header-title-group">
+            <vidora-icon name="aspect_ratio"></vidora-icon>
+            <h3>{{ t('player.screenSizeVideoFit', 'Screen Size & Video Fit') }}</h3>
+          </div>
+          <button type="button" class="sheet-close-btn" (click)="showAspectSelector.set(false)" aria-label="Close">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
         </header>
-        <div class="drawer-body list-body">
-          @for (mode of ['fit', 'crop', 'stretch', '16:9', '4:3']; track mode) {
+
+        <div class="sheet-scroll-body">
+          <div class="selection-list">
             <button 
-              class="track-item" 
-              [class.active]="screenMode() === mode"
-              (click)="selectAspectRatio(mode)"
+              type="button" 
+              class="selection-item detailed" 
+              [class.selected]="screenMode() === 'fit'"
+              (click)="selectAspectRatio('fit')"
             >
-              <span class="check">{{ screenMode() === mode ? '✓' : '' }}</span>
-              <span class="name">{{ mode.toUpperCase() }}</span>
+              <div class="item-left">
+                <span class="check-mark">
+                  @if (screenMode() === 'fit') {
+                    <vidora-icon name="check"></vidora-icon>
+                  }
+                </span>
+                <div class="item-info">
+                  <span class="item-title">{{ t('player.fitScreen', 'Fit to Screen (Letterbox)') }}</span>
+                  <span class="item-desc">{{ t('player.fitToScreenDesc', 'Entire video visible, preserves original aspect ratio.') }}</span>
+                </div>
+              </div>
             </button>
+
+            <button 
+              type="button" 
+              class="selection-item detailed" 
+              [class.selected]="screenMode() === 'crop'"
+              (click)="selectAspectRatio('crop')"
+            >
+              <div class="item-left">
+                <span class="check-mark">
+                  @if (screenMode() === 'crop') {
+                    <vidora-icon name="check"></vidora-icon>
+                  }
+                </span>
+                <div class="item-info">
+                  <span class="item-title">{{ t('player.crop', 'Crop to Fill (Full Screen)') }}</span>
+                  <span class="item-desc">{{ t('player.cropToFillDesc', 'Enlarges to fill screen without distortion, no black bars.') }}</span>
+                </div>
+              </div>
+            </button>
+
+            <button 
+              type="button" 
+              class="selection-item detailed" 
+              [class.selected]="screenMode() === '100'"
+              (click)="selectAspectRatio('100')"
+            >
+              <div class="item-left">
+                <span class="check-mark">
+                  @if (screenMode() === '100') {
+                    <vidora-icon name="check"></vidora-icon>
+                  }
+                </span>
+                <div class="item-info">
+                  <span class="item-title">{{ t('player.original', 'Original (100%)') }}</span>
+                  <span class="item-desc">{{ t('player.original100Desc', 'Pixel-to-pixel native video resolution.') }}</span>
+                </div>
+              </div>
+            </button>
+
+            <button 
+              type="button" 
+              class="selection-item detailed" 
+              [class.selected]="screenMode() === 'stretch'"
+              (click)="selectAspectRatio('stretch')"
+            >
+              <div class="item-left">
+                <span class="check-mark">
+                  @if (screenMode() === 'stretch') {
+                    <vidora-icon name="check"></vidora-icon>
+                  }
+                </span>
+                <div class="item-info">
+                  <span class="item-title">{{ t('player.stretch', 'Stretch to Fill') }}</span>
+                  <span class="item-desc">{{ t('player.stretchToFillDesc', 'Stretches video to fill complete display boundaries.') }}</span>
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- REAL EQUALIZER MODAL                                      -->
+  <!-- ========================================================= -->
+  @if (showEqualizerModal()) {
+    <div class="sheet-backdrop" (click)="showEqualizerModal.set(false)">
+      <div class="bottom-sheet equalizer-sheet" (click)="$event.stopPropagation()">
+        <header class="sheet-header">
+          <div class="header-title-group">
+            <vidora-icon name="equalizer"></vidora-icon>
+            <h3>{{ t('player.equalizer', 'Audio Equalizer') }}</h3>
+          </div>
+          <div class="header-right-actions">
+            <button 
+              type="button" 
+              class="royal-toggle-switch" 
+              [class.checked]="equalizerData()?.enabled" 
+              (click)="toggleEqualizerEnabled()"
+              title="Toggle Equalizer"
+            >
+              <div class="toggle-handle"></div>
+            </button>
+            <button type="button" class="sheet-close-btn" (click)="showEqualizerModal.set(false)" aria-label="Close">
+              <vidora-icon name="close"></vidora-icon>
+            </button>
+          </div>
+        </header>
+
+        <div class="sheet-scroll-body">
+          <div class="eq-presets-wrap">
+            <span class="sheet-section-title">{{ t('player.presets', 'Presets') }}</span>
+            <div class="eq-presets-scroll">
+              @for (preset of equalizerData()?.presets; track $index) {
+                <button 
+                  type="button" 
+                  class="preset-chip" 
+                  [class.active]="equalizerData()?.currentPreset === $index"
+                  (click)="selectEqualizerPreset($index)"
+                >
+                  {{ preset }}
+                </button>
+              }
+            </div>
+          </div>
+
+          <div class="eq-bass-row">
+            <div class="bass-label-group">
+              <span class="bass-title">{{ t('player.bassBoost', 'Bass Boost') }}</span>
+              <span class="bass-val">{{ Math.round((equalizerData()?.bassBoost || 0) / 10) }}%</span>
+            </div>
+            <input 
+              type="range" 
+              min="0" 
+              max="1000" 
+              [value]="equalizerData()?.bassBoost || 0" 
+              (input)="onBassBoostChange($event)"
+              class="screenshot-seek-slider"
+            />
+          </div>
+
+          @if (equalizerData()?.bands?.length) {
+            <div class="eq-bands-cluster">
+              <span class="sheet-section-title">{{ t('player.frequencyBands', 'Frequency Bands') }}</span>
+              <div class="bands-grid">
+                @for (band of equalizerData()?.bands; track band.index) {
+                  <div class="band-column">
+                    <span class="band-level-val">{{ band.level > 0 ? '+' : '' }}{{ (band.level / 100).toFixed(0) }}dB</span>
+                    <div class="vertical-slider-track">
+                      <input 
+                        type="range" 
+                        [min]="equalizerData()?.minBandLevel || -1500" 
+                        [max]="equalizerData()?.maxBandLevel || 1500" 
+                        [value]="band.level" 
+                        (input)="onBandChange(band.index, +$any($event.target).value)"
+                        class="vertical-slider"
+                      />
+                    </div>
+                    <span class="band-freq-label">{{ band.centerFreq >= 1000 ? (band.centerFreq / 1000) + 'k' : band.centerFreq }}Hz</span>
+                  </div>
+                }
+              </div>
+            </div>
           }
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- MORE OPTIONS CATEGORIZED BOTTOM SHEET                     -->
+  <!-- ========================================================= -->
+  @if (showMoreMenu()) {
+    <div class="sheet-backdrop settings-sheet-backdrop" (click)="showMoreMenu.set(false)">
+      <div class="bottom-sheet player-settings-sheet" (click)="$event.stopPropagation()">
+        
+        <!-- TOP PILL TABS HEADER WITH ORANGE DIVIDER & CIRCULAR CLOSE -->
+        <header class="settings-sheet-header">
+          <div class="settings-tabs-scrollable" role="tablist">
+            <button 
+              type="button" 
+              class="settings-tab-pill grid-tab-pill" 
+              [class.active]="moreMenuCategory() === 'grid'" 
+              (click)="setMoreMenuCategory('grid')"
+              role="tab"
+              [attr.aria-selected]="moreMenuCategory() === 'grid'"
+            >
+              <vidora-icon name="grid_view" class="tab-icon"></vidora-icon>
+              <span class="tab-title">{{ t('player.quickActions', 'Quick Actions') }}</span>
+            </button>
+
+            <button 
+              type="button" 
+              class="settings-tab-pill" 
+              [class.active]="moreMenuCategory() === 'playback'" 
+              (click)="setMoreMenuCategory('playback')"
+              role="tab"
+              [attr.aria-selected]="moreMenuCategory() === 'playback'"
+            >
+              <vidora-icon name="speed" class="tab-icon"></vidora-icon>
+              <span class="tab-title">{{ t('player.playback', 'Playback') }}</span>
+            </button>
+
+            <button 
+              type="button" 
+              class="settings-tab-pill" 
+              [class.active]="moreMenuCategory() === 'audio'" 
+              (click)="setMoreMenuCategory('audio')"
+              role="tab"
+              [attr.aria-selected]="moreMenuCategory() === 'audio'"
+            >
+              <vidora-icon name="music_note" class="tab-icon"></vidora-icon>
+              <span class="tab-title">{{ t('player.audioTracks', 'Audio') }}</span>
+            </button>
+
+            <button 
+              type="button" 
+              class="settings-tab-pill" 
+              [class.active]="moreMenuCategory() === 'subtitles'" 
+              (click)="setMoreMenuCategory('subtitles')"
+              role="tab"
+              [attr.aria-selected]="moreMenuCategory() === 'subtitles'"
+            >
+              <vidora-icon name="subtitles" class="tab-icon"></vidora-icon>
+              <span class="tab-title">{{ t('player.subtitles', 'Subtitles') }}</span>
+            </button>
+
+            <button 
+              type="button" 
+              class="settings-tab-pill" 
+              [class.active]="moreMenuCategory() === 'display'" 
+              (click)="setMoreMenuCategory('display')"
+              role="tab"
+              [attr.aria-selected]="moreMenuCategory() === 'display'"
+            >
+              <vidora-icon name="tv" class="tab-icon"></vidora-icon>
+              <span class="tab-title">{{ t('player.aspectRatio', 'Display') }}</span>
+            </button>
+          </div>
+
+          <div class="settings-header-right">
+            <div class="settings-divider-pipe" aria-hidden="true"></div>
+            <button 
+              type="button" 
+              class="settings-circle-close-btn m3-icon-btn" 
+              (click)="showMoreMenu.set(false)" 
+              aria-label="Close Settings"
+            >
+              <vidora-icon name="close"></vidora-icon>
+            </button>
+          </div>
+        </header>
+
+        <!-- SCROLLABLE TAB CONTENT -->
+        <div class="settings-sheet-body">
+
+          <!-- ============================================== -->
+          <!-- TAB 0: ⊞ MODERN GRID-STYLE QUICK ACTIONS       -->
+          <!-- ============================================== -->
+          @if (moreMenuCategory() === 'grid') {
+            <div class="settings-tab-pane grid-tab-pane">
+              
+              <!-- Active Video Header Banner in Grid -->
+              <div class="grid-video-preview-header">
+                <div class="preview-mini-icon">
+                  <vidora-icon name="movie"></vidora-icon>
+                </div>
+                <div class="preview-text-info">
+                  <h4 class="preview-video-title">{{ currentVideo?.title || 'Playing Video' }}</h4>
+                  <span class="preview-video-sub">
+                    {{ formatTime(currentTime()) }} / {{ formatTime(duration()) }}
+                  </span>
+                </div>
+              </div>
+
+              <!-- 12-BUTTON ACTION GRID -->
+              <div class="player-actions-grid">
+                
+                <!-- 1. Playback -->
+                <button type="button" class="grid-action-card card-playback" (click)="setMoreMenuCategory('playback')">
+                  <div class="card-icon-wrap icon-purple">
+                    <vidora-icon name="speed"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('player.playback', 'Playback') }}</span>
+                    <span class="card-detail">{{ playbackSpeed() }}x {{ t('player.speed', 'Speed') }}</span>
+                  </div>
+                </button>
+
+                <!-- 2. Audio -->
+                <button type="button" class="grid-action-card card-audio" (click)="setMoreMenuCategory('audio')">
+                  <div class="card-icon-wrap icon-cyan">
+                    <vidora-icon name="music_note"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('player.audioTracks', 'Audio') }}</span>
+                    <span class="card-detail">{{ t('player.tracksAndEq', 'Tracks & EQ') }}</span>
+                  </div>
+                </button>
+
+                <!-- 3. Subtitles -->
+                <button type="button" class="grid-action-card card-subtitles" (click)="setMoreMenuCategory('subtitles')">
+                  <div class="card-icon-wrap icon-emerald">
+                    <vidora-icon name="subtitles"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('player.subtitles', 'Subtitles') }}</span>
+                    <span class="card-detail">{{ isCaptionsEnabled() ? t('player.captionsOn', 'Captions ON') : t('player.styleAndSync', 'Style & Sync') }}</span>
+                  </div>
+                </button>
+
+                <!-- 4. Display -->
+                <button type="button" class="grid-action-card card-display" (click)="setMoreMenuCategory('display')">
+                  <div class="card-icon-wrap icon-amber">
+                    <vidora-icon name="aspect_ratio"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('player.aspectRatio', 'Display') }}</span>
+                    <span class="card-detail">{{ screenMode().toUpperCase() }} • {{ t('player.fit', 'Fit') }}</span>
+                  </div>
+                </button>
+
+                <!-- 5. Share Video -->
+                <button type="button" class="grid-action-card card-share" (click)="shareCurrentVideo()">
+                  <div class="card-icon-wrap icon-blue">
+                    <vidora-icon name="share"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('common.share', 'Share') }}</span>
+                    <span class="card-detail">{{ t('player.sendVideo', 'Send video') }}</span>
+                  </div>
+                </button>
+
+                <!-- 6. Favourite -->
+                <button type="button" class="grid-action-card card-favorite" [class.is-fav]="isCurrentFavorite()" (click)="toggleCurrentFavorite()">
+                  <div class="card-icon-wrap" [class.icon-gold]="isCurrentFavorite()" [class.icon-slate]="!isCurrentFavorite()">
+                    <vidora-icon [name]="isCurrentFavorite() ? 'star' : 'star_border'" [style.color]="isCurrentFavorite() ? '#eab308' : 'currentColor'"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('player.favorite', 'Favorite') }}</span>
+                    <span class="card-detail">{{ isCurrentFavorite() ? t('player.favorited', 'Favorited') : t('player.addFavorite', 'Add favorite') }}</span>
+                  </div>
+                </button>
+
+                <!-- 7. Add to Playlist -->
+                <button type="button" class="grid-action-card card-playlist" (click)="openPlayerPlaylistModal()">
+                  <div class="card-icon-wrap icon-pink">
+                    <vidora-icon name="playlist_add"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('common.playlist', 'Playlist') }}</span>
+                    <span class="card-detail">{{ t('player.addToList', 'Add to list') }}</span>
+                  </div>
+                </button>
+
+                <!-- 8. Delete (Move to Recycle Bin) -->
+                <button type="button" class="grid-action-card card-delete danger-card" (click)="openPlayerDeleteModal()">
+                  <div class="card-icon-wrap icon-red">
+                    <vidora-icon name="delete_outline" style="color: var(--md-sys-color-error, #ef4444);"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name danger-label">{{ t('common.delete', 'Delete') }}</span>
+                    <span class="card-detail">{{ t('recycleBin.title', 'Recycle Bin') }}</span>
+                  </div>
+                </button>
+
+                <!-- 9. Rename File -->
+                <button type="button" class="grid-action-card card-rename" (click)="openPlayerRenameModal()">
+                  <div class="card-icon-wrap icon-indigo">
+                    <vidora-icon name="edit"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('common.rename', 'Rename') }}</span>
+                    <span class="card-detail">{{ t('player.editTitle', 'Edit title') }}</span>
+                  </div>
+                </button>
+
+                <!-- 10. Technical Video Info -->
+                <button type="button" class="grid-action-card card-info" (click)="openInfoModalFromGrid()">
+                  <div class="card-icon-wrap icon-teal">
+                    <vidora-icon name="info"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('vault.videoInfo', 'Video Info') }}</span>
+                    <span class="card-detail">{{ t('player.specsAndCodec', 'Specs & Codec') }}</span>
+                  </div>
+                </button>
+
+                <!-- 11. Sleep Timer -->
+                <button type="button" class="grid-action-card card-timer" (click)="openSleepTimerFromGrid()">
+                  <div class="card-icon-wrap icon-orange">
+                    <vidora-icon name="timer"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('player.sleepTimer', 'Sleep Timer') }}</span>
+                    <span class="card-detail">{{ sleepTimerSeconds() !== null ? formatTime(sleepTimerSeconds()!) : (sleepTimerEndVideo() ? 'End of Video' : 'Off') }}</span>
+                  </div>
+                </button>
+
+                <!-- 12. Picture-in-Picture -->
+                <button type="button" class="grid-action-card card-pip" (click)="togglePiPFromGrid()">
+                  <div class="card-icon-wrap icon-violet">
+                    <vidora-icon name="picture_in_picture_alt"></vidora-icon>
+                  </div>
+                  <div class="card-info">
+                    <span class="card-name">{{ t('player.floatingPip', 'Floating PiP') }}</span>
+                    <span class="card-detail">{{ t('player.miniPlayer', 'Mini player') }}</span>
+                  </div>
+                </button>
+
+              </div>
+            </div>
+          }
+          
+          <!-- ============================================== -->
+          <!-- TAB 1: ⚡ PLAYBACK (SCREENSHOT 1)              -->
+          <!-- ============================================== -->
+          @if (moreMenuCategory() === 'playback') {
+            <div class="settings-tab-pane playback-pane">
+              
+              <!-- SECTION: PLAYBACK SPEED -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.speed', 'PLAYBACK SPEED') }} ({{ playbackSpeed() }}X)</h4>
+                
+                <!-- Fine tuning row -->
+                <div class="speed-fine-row">
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSpeed(-0.25)">-0.25x</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSpeed(-0.05)">-0.05x</button>
+                  <span class="speed-live-val">{{ playbackSpeed().toFixed(2) }}x</span>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSpeed(+0.05)">+0.05x</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSpeed(+0.25)">+0.25x</button>
+                </div>
+
+                <!-- Reset 1.0x row -->
+                <div class="speed-reset-row">
+                  <button type="button" class="chip-btn chip-subtle" [class.active]="playbackSpeed() === 1.0" (click)="selectSpeed(1.0)">1.0x</button>
+                </div>
+
+                <!-- Speed presets grid (4 columns) -->
+                <div class="chips-grid grid-4-cols">
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 0.25" (click)="selectSpeed(0.25)">0.25x</button>
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 0.5" (click)="selectSpeed(0.5)">0.5x</button>
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 0.75" (click)="selectSpeed(0.75)">0.75x</button>
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 1.0" (click)="selectSpeed(1.0)">1.0x {{ t('player.normal', 'Normal') }}</button>
+                  
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 1.25" (click)="selectSpeed(1.25)">1.25x</button>
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 1.5" (click)="selectSpeed(1.5)">1.5x</button>
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 1.75" (click)="selectSpeed(1.75)">1.75x</button>
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 2.0" (click)="selectSpeed(2.0)">2x</button>
+                  
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 2.5" (click)="selectSpeed(2.5)">2.5x</button>
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 3.0" (click)="selectSpeed(3.0)">3x</button>
+                  <button type="button" class="chip-btn" [class.active]="playbackSpeed() === 4.0" (click)="selectSpeed(4.0)">4x</button>
+                </div>
+              </section>
+
+              <!-- SECTION: SLEEP TIMER -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.sleepTimer', 'SLEEP TIMER') }}</h4>
+                <div class="chips-grid grid-4-cols">
+                  <button type="button" class="chip-btn" [class.active]="sleepTimerSeconds() === null && !sleepTimerEndVideo()" (click)="cancelSleepTimer()">{{ t('player.off', 'Off') }}</button>
+                  <button type="button" class="chip-btn" [class.active]="sleepTimerSeconds() === 900" (click)="setSleepTimer(15)">15 Min</button>
+                  <button type="button" class="chip-btn" [class.active]="sleepTimerSeconds() === 1800" (click)="setSleepTimer(30)">30 Min</button>
+                  <button type="button" class="chip-btn" [class.active]="sleepTimerSeconds() === 2700" (click)="setSleepTimer(45)">45 Min</button>
+                  
+                  <button type="button" class="chip-btn" [class.active]="sleepTimerSeconds() === 3600" (click)="setSleepTimer(60)">60 Min</button>
+                  <button type="button" class="chip-btn" [class.active]="sleepTimerEndVideo()" (click)="setSleepTimerEndVideo()">{{ t('player.endOfVideo', 'End of Video') }}</button>
+                </div>
+              </section>
+
+              <!-- SECTION: PLAYBACK REPEAT MODE -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.playbackRepeatMode', 'PLAYBACK REPEAT MODE') }}</h4>
+                <div class="chips-grid grid-4-cols">
+                  <button type="button" class="chip-btn" [class.active]="repeatMode() === 'off' && !isShuffleEnabled()" (click)="setRepeatMode('off')">Off</button>
+                  <button type="button" class="chip-btn" [class.active]="repeatMode() === 'one'" (click)="setRepeatMode('one')">{{ t('player.repeatOne', 'Repeat One') }}</button>
+                  <button type="button" class="chip-btn" [class.active]="repeatMode() === 'all'" (click)="setRepeatMode('all')">{{ t('player.repeatAll', 'Repeat All') }}</button>
+                  <button type="button" class="chip-btn" [class.active]="isShuffleEnabled()" (click)="toggleShuffle()">
+                    {{ t('player.shuffle', 'Shuffle') }} <vidora-icon name="shuffle" style="font-size: 16px; vertical-align: middle;"></vidora-icon>
+                  </button>
+                </div>
+              </section>
+
+              <!-- SECTION: A-B SEGMENT REPEAT -->
+              <section class="settings-section">
+                <div class="section-header-flex">
+                  <h4 class="section-title">{{ t('player.abRepeat', 'A-B SEGMENT REPEAT') }}</h4>
+                  <span class="section-status-label">
+                    @if (abPointA() === null && abPointB() === null) {
+                      Off
+                    } @else if (abPointB() === null) {
+                      A: {{ formatTime(abPointA()!) }}
+                    } @else {
+                      {{ formatTime(abPointA()!) }} - {{ formatTime(abPointB()!) }}
+                    }
+                  </span>
+                </div>
+                
+                <div class="chips-grid grid-3-cols">
+                  <button type="button" class="chip-btn" [class.active]="abPointA() !== null && abPointB() === null" (click)="setPointA()">
+                    {{ abPointA() !== null ? 'A: ' + formatTime(abPointA()!) : t('player.setPointA', 'Set Point A') }}
+                  </button>
+                  <button type="button" class="chip-btn" [class.active]="abPointB() !== null" (click)="setPointB()">
+                    {{ abPointB() !== null ? 'B: ' + formatTime(abPointB()!) : t('player.setPointB', 'Set Point B') }}
+                  </button>
+                  <button type="button" class="chip-btn chip-danger-outline" (click)="clearABRepeat()">{{ t('player.clearAbLoop', 'Clear A-B Loop') }}</button>
+                </div>
+              </section>
+
+            </div>
+          }
+
+          <!-- ============================================== -->
+          <!-- TAB 2: 🎵 AUDIO (SCREENSHOT 2)                 -->
+          <!-- ============================================== -->
+          @if (moreMenuCategory() === 'audio') {
+            <div class="settings-tab-pane audio-pane">
+              
+              <!-- SECTION: SOUND ENHANCEMENT & EQUALIZER -->
+              <section class="settings-section eq-section">
+                <div class="section-header-flex">
+                  <h4 class="section-title">{{ t('player.soundEnhancementEq', 'SOUND ENHANCEMENT & EQUALIZER') }}</h4>
+                  
+                  <div class="eq-header-controls">
+                    <span class="eq-status-badge">{{ equalizerData()?.enabled ? 'ON' : 'OFF' }}</span>
+                    <button type="button" class="chip-reset-sm" (click)="resetEqualizer()">
+                      {{ t('player.reset', 'Reset') }} <vidora-icon name="restart_alt" style="font-size: 14px; vertical-align: middle;"></vidora-icon>
+                    </button>
+                    <button 
+                      type="button" 
+                      class="royal-toggle-switch" 
+                      [class.checked]="equalizerData()?.enabled" 
+                      (click)="toggleEqualizerEnabled()"
+                      aria-label="Toggle Equalizer"
+                    >
+                      <span class="toggle-handle"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Equalizer Presets Row -->
+                <div class="chips-row presets-row">
+                  <button type="button" class="chip-btn" [class.active]="activeEqPreset() === 'Flat'" (click)="selectEqPresetByName('Flat')">Flat</button>
+                  <button type="button" class="chip-btn" [class.active]="activeEqPreset() === 'Classical'" (click)="selectEqPresetByName('Classical')">Classical</button>
+                  <button type="button" class="chip-btn" [class.active]="activeEqPreset() === 'Dance'" (click)="selectEqPresetByName('Dance')">Dance</button>
+                  <button type="button" class="chip-btn" [class.active]="activeEqPreset() === 'Bass'" (click)="selectEqPresetByName('Bass')">Bass</button>
+                  <button type="button" class="chip-btn" [class.active]="activeEqPreset() === 'Treble'" (click)="selectEqPresetByName('Treble')">Treble</button>
+                </div>
+
+                <!-- 5-Band Vertical Equalizer Card -->
+                <div class="eq-card-container">
+                  <div class="eq-sliders-row">
+                    @for (band of (equalizerData()?.bands || getDefaultEqualizer().bands); track band.index) {
+                      <div class="eq-band-col">
+                        <span class="eq-db-label">{{ getBandDb(band.index) }}</span>
+                        
+                        <div class="eq-slider-vertical-wrap">
+                          <input 
+                            type="range" 
+                            class="eq-slider-vertical" 
+                            min="-12" 
+                            max="12" 
+                            step="1"
+                            [value]="getBandSliderValue(band.index)"
+                            (input)="onBandSliderInput(band.index, $event)"
+                            aria-label="Band Frequency Level"
+                          />
+                        </div>
+
+                        <span class="eq-freq-label">
+                          @if (band.index === 0) { 60 Hz }
+                          @else if (band.index === 1) { 230 Hz }
+                          @else if (band.index === 2) { 910 Hz }
+                          @else if (band.index === 3) { 3.6 kHz }
+                          @else { 14 kHz }
+                        </span>
+                      </div>
+                    }
+                  </div>
+
+                  <!-- FX Sliders (Bass Boost & 3D Surround) -->
+                  <div class="eq-fx-grid">
+                    <div class="eq-fx-card">
+                      <div class="fx-header">
+                        <span class="fx-label">
+                          <vidora-icon name="volume_up" style="font-size: 16px; vertical-align: middle;"></vidora-icon> {{ t('player.bassBoost', 'Bass Boost') }}
+                        </span>
+                        <span class="fx-percent">{{ equalizerData()?.bassBoost || 0 }}%</span>
+                      </div>
+                      <input 
+                        type="range" 
+                        class="fx-slider" 
+                        min="0" 
+                        max="100" 
+                        [value]="equalizerData()?.bassBoost || 0"
+                        (input)="onBassBoostSlider($event)"
+                        aria-label="Bass Boost"
+                      />
+                    </div>
+
+                    <div class="eq-fx-card">
+                      <div class="fx-header">
+                        <span class="fx-label">
+                          <vidora-icon name="headphones" style="font-size: 16px; vertical-align: middle;"></vidora-icon> {{ t('player.surround3D', '3D Surround') }}
+                        </span>
+                        <span class="fx-percent">{{ surround3D() }}%</span>
+                      </div>
+                      <input 
+                        type="range" 
+                        class="fx-slider" 
+                        min="0" 
+                        max="100" 
+                        [value]="surround3D()"
+                        (input)="onSurround3DSlider($event)"
+                        aria-label="3D Surround"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- SECTION: AUDIO TRACKS -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.audioTracks', 'AUDIO TRACKS') }} ({{ displayedAudioTracks().length }})</h4>
+                
+                <div class="audio-tracks-list">
+                  @for (track of displayedAudioTracks(); track track.index) {
+                    <div 
+                      class="audio-track-card" 
+                      [class.active]="isAudioTrackSelected(track)"
+                      (click)="selectAudioTrack(track)"
+                    >
+                      <div class="track-left">
+                        <vidora-icon name="check" class="track-checkmark"></vidora-icon>
+                        <div class="track-texts">
+                          <span class="track-name">{{ getAudioTrackDisplayName(track) }}</span>
+                          <span class="track-details">
+                            {{ getAudioTrackFullLabel(track) }} • {{ track.channelsLabel || 'Stereo (2.0)' }} • {{ track.codec || 'AAC' }}
+                          </span>
+                        </div>
+                      </div>
+                      @if (isAudioTrackSelected(track)) {
+                        <span class="track-active-pill">{{ t('theme.active', 'Active') }}</span>
+                      }
+                    </div>
+                  }
+                </div>
+              </section>
+
+              <!-- SECTION: AUDIO SYNCHRONIZATION DELAY -->
+              <section class="settings-section">
+                <div class="section-header-flex">
+                  <h4 class="section-title">{{ t('player.audioDelay', 'AUDIO SYNCHRONIZATION DELAY') }}</h4>
+                  <button type="button" class="chip-reset-sm" (click)="resetAudioDelay()">
+                    Reset <vidora-icon name="restart_alt" style="font-size: 14px; vertical-align: middle;"></vidora-icon>
+                  </button>
+                </div>
+
+                <div class="sync-delay-row">
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustAudioDelay(-500)">-0.5s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustAudioDelay(-100)">-0.1s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustAudioDelay(-50)">-50ms</button>
+                  <span class="sync-live-val">{{ audioDelayMs() >= 0 ? '+' : '' }}{{ audioDelayMs() }}ms</span>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustAudioDelay(+50)">+50ms</button>
+                </div>
+
+                <div class="sync-delay-subrow">
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustAudioDelay(+100)">+0.1s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustAudioDelay(+500)">+0.5s</button>
+                </div>
+              </section>
+
+              <!-- SECTION: NIGHT MODE / WARM AUDIO OVERLAY -->
+              <section class="settings-section">
+                <div class="section-toggle-row">
+                  <span class="toggle-row-label">{{ t('player.nightMode', 'Night Mode / Warm Audio Overlay') }}</span>
+                  <button 
+                    type="button" 
+                    class="royal-toggle-switch" 
+                    [class.checked]="isNightMode()" 
+                    (click)="toggleNightMode()"
+                    aria-label="Toggle Night Mode"
+                  >
+                    <span class="toggle-handle"></span>
+                  </button>
+                </div>
+              </section>
+
+            </div>
+          }
+
+          <!-- ============================================== -->
+          <!-- TAB 3: 💬 SUBTITLES (SCREENSHOT 3)             -->
+          <!-- ============================================== -->
+          @if (moreMenuCategory() === 'subtitles') {
+            <div class="settings-tab-pane subtitles-pane">
+              
+              <!-- SECTION: SUBTITLE TRACK TOGGLE & EXTERNAL LOADER -->
+              <section class="settings-section">
+                <div class="section-header-flex">
+                  <h4 class="section-title">{{ t('player.subtitleTrack', 'SUBTITLE TRACK (SRT / VTT / SSA / ASS)') }}</h4>
+                  <button 
+                    type="button" 
+                    class="royal-toggle-switch" 
+                    [class.checked]="isCaptionsEnabled()" 
+                    (click)="toggleCaptions()"
+                    aria-label="Toggle Subtitles"
+                  >
+                    <span class="toggle-handle"></span>
+                  </button>
+                </div>
+
+                <button type="button" class="load-external-sub-btn" (click)="pickSubtitleFile()">
+                  <vidora-icon name="folder_open" class="folder-icon"></vidora-icon>
+                  <span>{{ activeSubfileName() ? (t('player.loaded', 'Loaded') + ': ' + activeSubfileName()) : t('player.loadExternalSub', 'Load External Subtitle File') }}</span>
+                </button>
+              </section>
+
+              <!-- SECTION: SUBTITLE SYNC DELAY -->
+              <section class="settings-section">
+                <div class="section-header-flex">
+                  <h4 class="section-title">{{ t('player.subtitleDelay', 'SUBTITLE SYNC DELAY') }}</h4>
+                  <button type="button" class="chip-reset-sm" (click)="resetSubtitleDelay()">
+                    Reset <vidora-icon name="restart_alt" style="font-size: 14px; vertical-align: middle;"></vidora-icon>
+                  </button>
+                </div>
+
+                <!-- Coarse Row 1 -->
+                <div class="chips-grid grid-6-cols">
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(-5)">-5s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(-2)">-2s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(-1)">-1s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="resetSubtitleDelay()">0s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(+1)">+1s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(+2)">+2s</button>
+                </div>
+
+                <!-- Coarse Row 2 -->
+                <div class="delay-coarse-subrow">
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(+5)">+5s</button>
+                </div>
+
+                <!-- Fine Row 3 -->
+                <div class="sync-delay-row">
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(-0.5)">-0.5s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(-0.1)">-0.1s</button>
+                  <span class="sync-live-val">{{ subtitleDelay() >= 0 ? '+' : '' }}{{ subtitleDelay().toFixed(1) }}s</span>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(+0.1)">+0.1s</button>
+                  <button type="button" class="chip-btn chip-subtle" (click)="adjustSubtitleDelay(+0.5)">+0.5s</button>
+                </div>
+              </section>
+
+              <!-- SECTION: SUBTITLE SIZE -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.subtitleSize', 'SUBTITLE SIZE') }}</h4>
+                <div class="chips-grid grid-4-cols">
+                  <button type="button" class="chip-btn" [class.active]="subtitleSize() === 'small'" (click)="setSubtitleSize('small')">Small</button>
+                  <button type="button" class="chip-btn" [class.active]="subtitleSize() === 'medium'" (click)="setSubtitleSize('medium')">Medium</button>
+                  <button type="button" class="chip-btn" [class.active]="subtitleSize() === 'large'" (click)="setSubtitleSize('large')">Large</button>
+                  <button type="button" class="chip-btn" [class.active]="subtitleSize() === 'extra'" (click)="setSubtitleSize('extra')">Extra Large</button>
+                </div>
+              </section>
+
+              <!-- SECTION: SUBTITLE TEXT COLOR -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.subtitleTextColor', 'SUBTITLE TEXT COLOR') }}</h4>
+                <div class="chips-grid grid-4-cols">
+                  <button type="button" class="chip-color-btn" [class.active]="subtitleColor() === 'white'" (click)="setSubtitleColor('white')">
+                    <span class="color-stripe bar-white"></span>
+                    <span>White</span>
+                  </button>
+                  <button type="button" class="chip-color-btn" [class.active]="subtitleColor() === 'yellow'" (click)="setSubtitleColor('yellow')">
+                    <span class="color-stripe bar-yellow"></span>
+                    <span>Yellow</span>
+                  </button>
+                  <button type="button" class="chip-color-btn" [class.active]="subtitleColor() === 'green'" (click)="setSubtitleColor('green')">
+                    <span class="color-stripe bar-green"></span>
+                    <span>Green</span>
+                  </button>
+                  <button type="button" class="chip-color-btn" [class.active]="subtitleColor() === 'cyan'" (click)="setSubtitleColor('cyan')">
+                    <span class="color-stripe bar-cyan"></span>
+                    <span>Cyan</span>
+                  </button>
+                  
+                  <button type="button" class="chip-color-btn" [class.active]="subtitleColor() === 'magenta'" (click)="setSubtitleColor('magenta')">
+                    <span class="color-stripe bar-magenta"></span>
+                    <span>Magenta</span>
+                  </button>
+                  <button type="button" class="chip-color-btn" [class.active]="subtitleColor() === 'orange'" (click)="setSubtitleColor('orange')">
+                    <span class="color-stripe bar-orange"></span>
+                    <span>Orange</span>
+                  </button>
+                </div>
+              </section>
+
+              <!-- SECTION: SUBTITLE BACKGROUND -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.subtitleBackground', 'SUBTITLE BACKGROUND') }}</h4>
+                <div class="chips-grid grid-4-cols">
+                  <button type="button" class="chip-btn" [class.active]="subtitleBackground() === 'none'" (click)="setSubtitleBackground('none')">None</button>
+                  <button type="button" class="chip-btn" [class.active]="subtitleBackground() === 'translucent'" (click)="setSubtitleBackground('translucent')">Translucent</button>
+                  <button type="button" class="chip-btn" [class.active]="subtitleBackground() === 'solid'" (click)="setSubtitleBackground('solid')">Solid Black</button>
+                  <button type="button" class="chip-btn" [class.active]="subtitleBackground() === 'outline'" (click)="setSubtitleBackground('outline')">Outline Shadow</button>
+                </div>
+              </section>
+
+              <!-- SECTION: SUBTITLE POSITION -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.subtitlePosition', 'SUBTITLE POSITION') }}</h4>
+                <div class="chips-grid grid-3-cols">
+                  <button type="button" class="chip-btn" [class.active]="subtitlePosition() === 'bottom'" (click)="setSubtitlePosition('bottom')">Bottom</button>
+                  <button type="button" class="chip-btn" [class.active]="subtitlePosition() === 'center'" (click)="setSubtitlePosition('center')">Center</button>
+                  <button type="button" class="chip-btn" [class.active]="subtitlePosition() === 'top'" (click)="setSubtitlePosition('top')">Top</button>
+                </div>
+              </section>
+
+            </div>
+          }
+
+          <!-- ============================================== -->
+          <!-- TAB 4: 🎦 DISPLAY (SCREENSHOT 4)               -->
+          <!-- ============================================== -->
+          @if (moreMenuCategory() === 'display') {
+            <div class="settings-tab-pane display-pane">
+              
+              <!-- SECTION: ASPECT RATIO -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.aspectRatio', 'ASPECT RATIO') }}</h4>
+                <div class="chips-grid grid-4-cols">
+                  <button type="button" class="chip-btn" [class.active]="screenMode() === 'fit'" (click)="selectAspectRatio('fit')">FIT</button>
+                  <button type="button" class="chip-btn" [class.active]="screenMode() === 'fill'" (click)="selectAspectRatio('fill')">FILL</button>
+                  <button type="button" class="chip-btn" [class.active]="screenMode() === 'crop'" (click)="selectAspectRatio('crop')">CROP</button>
+                  <button type="button" class="chip-btn" [class.active]="screenMode() === '16:9'" (click)="selectAspectRatio('16:9')">16:9</button>
+                  
+                  <button type="button" class="chip-btn" [class.active]="screenMode() === '4:3'" (click)="selectAspectRatio('4:3')">4:3</button>
+                  <button type="button" class="chip-btn" [class.active]="screenMode() === '100' || screenMode() === 'original'" (click)="selectAspectRatio('100')">ORIGINAL</button>
+                  <button type="button" class="chip-btn" [class.active]="screenMode() === 'stretch'" (click)="selectAspectRatio('stretch')">STRETCH</button>
+                </div>
+              </section>
+
+              <!-- SECTION: VIDEO SCALING -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.videoScaling', 'VIDEO SCALING') }}</h4>
+                <div class="chips-grid grid-4-cols">
+                  <button type="button" class="chip-btn" [class.active]="videoScaling() === 'fit'" (click)="setVideoScaling('fit')">FIT</button>
+                  <button type="button" class="chip-btn" [class.active]="videoScaling() === 'center'" (click)="setVideoScaling('center')">CENTER</button>
+                  <button type="button" class="chip-btn" [class.active]="videoScaling() === 'crop'" (click)="setVideoScaling('crop')">CROP</button>
+                  <button type="button" class="chip-btn" [class.active]="videoScaling() === 'zoom'" (click)="setVideoScaling('zoom')">ZOOM</button>
+                  
+                  <button type="button" class="chip-btn" [class.active]="videoScaling() === 'stretch'" (click)="setVideoScaling('stretch')">STRETCH</button>
+                </div>
+              </section>
+
+              <!-- SECTION: SCREEN ORIENTATION -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.screenOrientation', 'SCREEN ORIENTATION') }}</h4>
+                <div class="chips-grid grid-4-cols">
+                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'auto'" (click)="setScreenOrientation('auto')">AUTO</button>
+                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'portrait'" (click)="setScreenOrientation('portrait')">PORTRAIT</button>
+                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'landscape'" (click)="setScreenOrientation('landscape')">LANDSCAPE</button>
+                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'sensor'" (click)="setScreenOrientation('sensor')">SENSOR</button>
+                  
+                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'locked_portrait'" (click)="setScreenOrientation('locked_portrait')">LOCKED PORTRAIT</button>
+                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'locked_landscape'" (click)="setScreenOrientation('locked_landscape')">LOCKED LANDSCAPE</button>
+                </div>
+              </section>
+
+              <!-- SECTION: HARDWARE DECODER -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.decoder', 'HARDWARE DECODER') }}</h4>
+                <div class="chips-grid grid-3-cols">
+                  <button type="button" class="chip-btn" [class.active]="selectedDecoder() === 'HW'" (click)="selectDecoder('HW')">HW (Hardware)</button>
+                  <button type="button" class="chip-btn" [class.active]="selectedDecoder() === 'HW+'" (click)="selectDecoder('HW+')">HW+ (MediaCodec)</button>
+                  <button type="button" class="chip-btn" [class.active]="selectedDecoder() === 'SW'" (click)="selectDecoder('SW')">SW (Software)</button>
+                </div>
+              </section>
+
+              <!-- SECTION: QUICK ACTIONS -->
+              <section class="settings-section">
+                <h4 class="section-title">{{ t('player.quickActions', 'QUICK ACTIONS') }}</h4>
+                <div class="chips-grid grid-3-cols">
+                  <button type="button" class="chip-btn chip-action" (click)="togglePiP()">
+                    <vidora-icon name="picture_in_picture_alt" class="action-icon"></vidora-icon> {{ t('player.floatingPip', 'Picture in Picture') }}
+                  </button>
+                  <button type="button" class="chip-btn chip-action" (click)="lockPlayer()">
+                    <vidora-icon name="lock" class="action-icon"></vidora-icon> {{ t('player.screenLock', 'Lock Screen') }}
+                  </button>
+                  <button type="button" class="chip-btn chip-action" (click)="toggleRotation()">
+                    <vidora-icon name="screen_rotation" class="action-icon"></vidora-icon> {{ t('player.rotate90', 'Rotate 90°') }}
+                  </button>
+                </div>
+              </section>
+
+            </div>
+          }
+
         </div>
       </div>
     </div>
@@ -466,176 +1759,414 @@
   <!-- ========================================================= -->
   <!-- TECHNICAL MEDIA INFO OVERLAY                              -->
   <!-- ========================================================= -->
-  <!-- ========================================================= -->
-  <!-- TECHNICAL MEDIA INFORMATION SCREEN                        -->
-  <!-- ========================================================= -->
   @if (showInfoModal()) {
-    <div class="modal-backdrop" (click)="toggleInfoModal()">
-      <div class="info-modal-card modern-media-info" (click)="$event.stopPropagation()">
-        
-        <!-- Header -->
-        <header class="modal-header">
-          <div class="media-title-group">
-            <div class="info-icon-badge">
-              <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
-            </div>
-            <div>
-              <h3>Media Information</h3>
-              <p class="media-file-title">{{ currentVideo?.title }}</p>
-            </div>
+    <div class="sheet-backdrop" (click)="showInfoModal.set(false)">
+      <div class="bottom-sheet info-sheet" (click)="$event.stopPropagation()">
+        <header class="sheet-header">
+          <div class="header-title-group">
+            <vidora-icon name="info"></vidora-icon>
+            <h3>{{ t('player.mediaInfo', 'Technical Media Information') }}</h3>
           </div>
-          <button type="button" class="close-btn" (click)="toggleInfoModal()" aria-label="Close media info">✕</button>
+          <button type="button" class="sheet-close-btn m3-icon-btn" (click)="showInfoModal.set(false)" aria-label="Close">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
         </header>
 
-        <!-- Quick Spec Badges -->
-        <div class="spec-badges-scroll">
-          <span class="spec-badge badge-res">
-            {{ mediaInfo()?.resolutionLabel || 'HD Video' }}
-          </span>
-          @if (mediaInfo()?.hdr?.isHdr) {
-            <span class="spec-badge badge-hdr">
-              {{ mediaInfo()?.hdr?.hdrType || 'HDR' }}
-            </span>
-          }
-          <span class="spec-badge badge-fps">
-            {{ mediaInfo()?.frameRateLabel || '60 FPS' }}
-          </span>
-          <span class="spec-badge badge-codec">
-            {{ mediaInfo()?.videoCodec?.split('(')?.[0] || 'H.264 / AVC' }}
-          </span>
-          <span class="spec-badge badge-audio">
-            {{ mediaInfo()?.channelsLabel || 'Stereo 2.0' }}
-          </span>
-          <span class="spec-badge badge-hw">
-            ⚡ Direct HW
-          </span>
+        <div class="sheet-scroll-body">
+          <div class="info-badges-strip">
+            <span class="info-badge highlight">{{ mediaInfo()?.resolutionLabel || 'HD Video' }}</span>
+            @if (mediaInfo()?.hdr?.isHdr) {
+              <span class="info-badge hdr">{{ mediaInfo()?.hdr?.hdrType }}</span>
+            }
+            <span class="info-badge">{{ mediaInfo()?.frameRateLabel || '60 FPS' }}</span>
+            <span class="info-badge">{{ mediaInfo()?.channelsLabel || 'Stereo 2.0' }}</span>
+            <span class="info-badge" [class.hw]="selectedDecoder() === 'HW'" [class.hwp]="selectedDecoder() === 'HW+'" [class.sw]="selectedDecoder() === 'SW'">{{ selectedDecoder() }} Acceleration</span>
+          </div>
+
+          <div class="spec-table">
+            <div class="spec-row">
+              <span class="spec-col-label">{{ t('player.container', 'Container') }}</span>
+              <span class="spec-col-val">{{ mediaInfo()?.container || 'MP4 / Media Stream' }}</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-col-label">{{ t('player.videoCodec', 'Video Codec') }}</span>
+              <span class="spec-col-val">{{ mediaInfo()?.videoCodec || 'H.264 / AVC' }}</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-col-label">{{ t('player.audioCodec', 'Audio Codec') }}</span>
+              <span class="spec-col-val">{{ mediaInfo()?.audioCodec || 'AAC (Stereo)' }}</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-col-label">{{ t('library.resolution', 'Resolution') }}</span>
+              <span class="spec-col-val">{{ (mediaInfo()?.width || currentVideo?.width || 1920) }} × {{ (mediaInfo()?.height || currentVideo?.height || 1080) }} px</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-col-label">{{ t('library.duration', 'Duration') }}</span>
+              <span class="spec-col-val">{{ mediaInfo()?.durationFormatted || formatTime(duration()) }}</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-col-label">{{ t('player.bitrate', 'Bitrate') }}</span>
+              <span class="spec-col-val">{{ mediaInfo()?.bitrateLabel || 'Variable Bitrate' }}</span>
+            </div>
+            <div class="spec-row">
+              <span class="spec-col-label">{{ t('library.fileSize', 'File Size') }}</span>
+              <span class="spec-col-val">{{ mediaInfo()?.fileSizeFormatted || formatFileSize(currentVideo?.size) }}</span>
+            </div>
+            <div class="spec-row full-path">
+              <span class="spec-col-label">{{ t('player.location', 'Location') }}</span>
+              <span class="spec-col-val path-overflow">{{ mediaInfo()?.filePath || currentVideo?.folderPath || currentVideo?.src }}</span>
+            </div>
+          </div>
         </div>
-        
-        <!-- Scrollable Spec Body -->
-        <div class="modal-body media-info-body">
-          
-          <!-- SECTION 1: CONTAINER & FILE -->
-          <div class="spec-section">
-            <h4 class="section-heading">
-              <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z"/></svg>
-              Container & Storage
-            </h4>
-            <div class="spec-grid">
-              <div class="spec-item">
-                <span class="spec-label">Container Format</span>
-                <span class="spec-value highlight">{{ mediaInfo()?.container || 'MP4 (MPEG-4 Part 14)' }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">File Size</span>
-                <span class="spec-value">{{ mediaInfo()?.fileSizeFormatted || formatFileSize(currentVideo?.size) }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Overall Duration</span>
-                <span class="spec-value">{{ mediaInfo()?.durationFormatted || formatTime(duration()) }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Overall Bitrate</span>
-                <span class="spec-value">{{ mediaInfo()?.bitrateLabel || 'Variable Bitrate' }}</span>
-              </div>
-              <div class="spec-item full-width">
-                <span class="spec-label">File Path</span>
-                <span class="spec-value path-text">{{ mediaInfo()?.filePath || currentVideo?.folderPath || currentVideo?.src }}</span>
-              </div>
-            </div>
-          </div>
+      </div>
+    </div>
+  }
 
-          <!-- SECTION 2: VIDEO STREAM -->
-          <div class="spec-section">
-            <h4 class="section-heading">
-              <svg viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14zm-10-7l-5 3V8l5 3zm4-3v6h-2V9h2zm4 0v6h-2V9h2z"/></svg>
-              Video Stream (Hardware Decoded)
-            </h4>
-            <div class="spec-grid">
-              <div class="spec-item">
-                <span class="spec-label">Video Codec</span>
-                <span class="spec-value highlight">{{ mediaInfo()?.videoCodec || 'H.264 / AVC (Advanced Video Coding)' }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Dimensions</span>
-                <span class="spec-value">{{ (mediaInfo()?.width || currentVideo?.width || 1920) }} × {{ (mediaInfo()?.height || currentVideo?.height || 1080) }} px</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Aspect Ratio</span>
-                <span class="spec-value">{{ mediaInfo()?.aspectRatio || '16:9 (Widescreen)' }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Frame Rate</span>
-                <span class="spec-value">{{ mediaInfo()?.frameRateLabel || '60.00 FPS' }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Color Space / Gamut</span>
-                <span class="spec-value">{{ mediaInfo()?.hdr?.colorSpace || 'BT.709 (sRGB Standard)' }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Color Transfer & HDR</span>
-                <span class="spec-value">{{ mediaInfo()?.hdr?.colorTransfer || 'SDR' }} ({{ mediaInfo()?.hdr?.bitDepth || 8 }}-bit)</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Color Range</span>
-                <span class="spec-value">{{ mediaInfo()?.hdr?.colorRange || 'Full Range (0-255)' }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Decoder Engine</span>
-                <span class="spec-value text-emerald">Hardware Accelerated (MediaCodec Direct)</span>
-              </div>
-            </div>
+  <!-- ========================================================= -->
+  <!-- SLEEP TIMER MODAL                                         -->
+  <!-- ========================================================= -->
+  @if (showSleepTimerModal()) {
+    <div class="sheet-backdrop" (click)="showSleepTimerModal.set(false)">
+      <div class="bottom-sheet" (click)="$event.stopPropagation()">
+        <header class="sheet-header">
+          <div class="header-title-group">
+            <vidora-icon name="timer"></vidora-icon>
+            <h3>{{ t('player.sleepTimer', 'Sleep Timer') }}</h3>
           </div>
+          <button type="button" class="sheet-close-btn m3-icon-btn" (click)="showSleepTimerModal.set(false)" aria-label="Close">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
+        </header>
 
-          <!-- SECTION 3: AUDIO STREAM -->
-          <div class="spec-section">
-            <h4 class="section-heading">
-              <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-              Audio Stream
-            </h4>
-            <div class="spec-grid">
-              <div class="spec-item">
-                <span class="spec-label">Audio Codec</span>
-                <span class="spec-value highlight">{{ mediaInfo()?.audioCodec || 'AAC (Advanced Audio Coding)' }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Channels</span>
-                <span class="spec-value">{{ mediaInfo()?.channelsLabel || 'Stereo (2.0)' }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Sampling Rate</span>
-                <span class="spec-value">{{ mediaInfo()?.sampleRateLabel || '48.0 kHz' }}</span>
-              </div>
-              <div class="spec-item">
-                <span class="spec-label">Available Tracks</span>
-                <span class="spec-value">{{ mediaInfo()?.audioTracks?.length || 1 }} Track(s)</span>
-              </div>
+        <div class="sheet-scroll-body">
+          @if (sleepTimerSeconds() !== null) {
+            <div class="active-timer-banner">
+              <span>{{ t('theme.active', 'Active') }}: {{ formatTime(sleepTimerSeconds()!) }} {{ t('player.remaining', 'remaining') }}</span>
+              <button type="button" class="btn-cancel-timer m3-btn-tonal" (click)="cancelSleepTimer()">{{ t('player.turnOff', 'Turn Off') }}</button>
             </div>
-          </div>
+          }
 
-          <!-- SECTION 4: SUBTITLES -->
-          @if (mediaInfo()?.subtitleTracks?.length) {
-            <div class="spec-section">
-              <h4 class="section-heading">
-                <svg viewBox="0 0 24 24"><path d="M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z"/></svg>
-                Subtitle Streams
-              </h4>
-              <div class="subtitles-list">
-                @for (sub of mediaInfo()?.subtitleTracks; track sub.index) {
-                  <div class="subtitle-item-row" [class.active]="sub.isSelected">
-                    <span class="sub-name">{{ sub.name }}</span>
-                    <span class="sub-fmt">{{ sub.format }}</span>
+          <div class="selection-grid-speed">
+            @for (mins of [10, 15, 20, 30, 45, 60, 90, 120]; track mins) {
+              <button 
+                type="button" 
+                class="speed-chip" 
+                (click)="setSleepTimer(mins)"
+              >
+                {{ mins }} {{ t('player.minutes', 'Mins') }}
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+  <!-- ========================================================= -->
+  <!-- IN-PLAYER RENAME MODAL                                    -->
+  <!-- ========================================================= -->
+  @if (showPlayerRenameModal()) {
+    <div class="sheet-backdrop inplayer-modal-backdrop" (click)="closePlayerRenameModal()">
+      <div class="dialog-modal-card inplayer-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
+        <header class="modal-header">
+          <h3>{{ t('library.renameFile', 'Rename File') }}</h3>
+          <button type="button" class="close-btn m3-icon-btn" (click)="closePlayerRenameModal()" aria-label="Close">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
+        </header>
+
+        <div class="modal-body">
+          <label class="dialog-input-label" for="playerRenameInput">{{ t('library.filename', 'File Name') }}</label>
+          <input
+            id="playerRenameInput"
+            type="text"
+            class="dialog-text-input"
+            [value]="renameInputTitle()"
+            (input)="onRenameInput($event)"
+            (keydown.enter)="savePlayerRename()"
+            [placeholder]="t('library.renamePrompt', 'Enter new file name')"
+            autocomplete="off"
+            autofocus
+          />
+          <p class="dialog-hint-text">{{ t('library.originalName', 'Original') }}: {{ currentVideo?.title }}</p>
+        </div>
+
+        <footer class="modal-footer modal-actions">
+          <button type="button" class="secondary-btn m3-btn-tonal" (click)="closePlayerRenameModal()">{{ t('common.cancel', 'Cancel') }}</button>
+          <button
+            type="button"
+            class="primary-button m3-btn-filled"
+            [disabled]="!renameInputTitle().trim()"
+            (click)="savePlayerRename()"
+          >
+            {{ t('common.save', 'Save') }}
+          </button>
+        </footer>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- IN-PLAYER MOVE TO RECYCLE BIN MODAL                       -->
+  <!-- ========================================================= -->
+  @if (showPlayerDeleteModal()) {
+    <div class="sheet-backdrop inplayer-modal-backdrop" (click)="closePlayerDeleteModal()">
+      
+      <!-- STEP 1: OPTIONS MODAL (Screenshot 2) -->
+      @if (playerDeleteModalStep() === 'options') {
+        <div class="delete-step-card inplayer-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
+          <header class="step-card-header">
+            <h3 class="step-card-title">{{ t('library.deleteItem', 'Delete the following item') }}</h3>
+            <button type="button" class="close-circle-btn m3-icon-btn" (click)="closePlayerDeleteModal()" aria-label="Close">
+              <vidora-icon name="close"></vidora-icon>
+            </button>
+          </header>
+
+          <div class="step-card-body">
+            <!-- Video Preview Card -->
+            <div class="video-preview-card">
+              <div class="thumb-box">
+                @if (currentVideo?.thumbnail) {
+                  <img [src]="currentVideo?.thumbnail" alt="" class="preview-thumb-img" />
+                } @else {
+                  <div class="thumb-placeholder-box">
+                    <vidora-icon name="movie"></vidora-icon>
                   </div>
                 }
+                @if (currentVideo?.duration) {
+                  <span class="thumb-duration-badge">{{ formatDuration(currentVideo?.duration) }}</span>
+                }
+              </div>
+              <div class="preview-info-col">
+                <h4 class="preview-title" [title]="currentVideo?.title">{{ currentVideo?.title }}</h4>
+                <div class="meta-pills-row">
+                  <span class="meta-pill">{{ formatSize(currentVideo?.size) }}</span>
+                  <span class="meta-pill">{{ formatDuration(currentVideo?.duration) }}</span>
+                  <span class="meta-pill">{{ getVideoResolution(currentVideo) }}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Two Selectable Options (Screenshot 2) -->
+            <div class="delete-options-group">
+              <!-- Option 1: Move to Recycle Bin -->
+              <div class="option-row-card" (click)="selectPlayerDeleteOption('recycle')" role="button" tabindex="0">
+                <div class="option-icon-box recycle-tint">
+                  <vidora-icon name="delete_outline"></vidora-icon>
+                </div>
+                <div class="option-content-col">
+                  <span class="option-main-title">{{ t('library.moveToBin', 'Move to Recycle Bin') }}</span>
+                  <span class="option-sub-desc">{{ t('library.moveToBinDesc', 'Restorable • Auto-purged after 30 days') }}</span>
+                </div>
+              </div>
+
+              <!-- Option 2: Permanently Delete -->
+              <div class="option-row-card danger-option" (click)="selectPlayerDeleteOption('permanent')" role="button" tabindex="0">
+                <div class="option-icon-box danger-tint">
+                  <vidora-icon name="delete_forever"></vidora-icon>
+                </div>
+                <div class="option-content-col">
+                  <span class="option-main-title danger-text">{{ t('library.permDelete', 'Permanently Delete') }}</span>
+                  <span class="option-sub-desc">{{ t('library.permDeleteDesc', 'Irreversible • Immediately erase from device') }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- STEP 2: CONFIRMATION MODAL (Screenshot 3) -->
+      @if (playerDeleteModalStep() === 'confirm') {
+        <div class="confirm-system-card inplayer-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
+          <h3 class="system-confirm-title">
+            @if (playerDeleteTargetMode() === 'recycle') {
+              {{ t('library.allowMoveBin', 'Allow Vidora Player to move this video to bin?') }}
+            } @else {
+              {{ t('library.allowPermDelete', 'Allow Vidora Player to permanently delete this video?') }}
+            }
+          </h3>
+
+          <!-- Large Centered Thumbnail Preview (Screenshot 3) -->
+          <div class="system-thumb-frame">
+            @if (currentVideo?.thumbnail) {
+              <img [src]="currentVideo?.thumbnail" alt="" class="system-thumb-img" />
+            } @else {
+              <div class="system-thumb-placeholder">
+                <vidora-icon name="movie" style="font-size: 48px;"></vidora-icon>
+              </div>
+            }
+          </div>
+
+          <!-- Deny / Allow Buttons (Screenshot 3) -->
+          <div class="system-actions-row">
+            <button type="button" class="system-deny-btn m3-btn-outlined" (click)="closePlayerDeleteModal()">
+              {{ t('library.deny', 'Deny') }}
+            </button>
+            <button
+              type="button"
+              class="system-allow-btn m3-btn-filled"
+              [class.danger-allow]="playerDeleteTargetMode() === 'permanent'"
+              (click)="confirmPlayerDelete()"
+            >
+              {{ t('library.allow', 'Allow') }}
+            </button>
+          </div>
+        </div>
+      }
+
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- IN-PLAYER ADD TO PLAYLIST MODAL                           -->
+  <!-- ========================================================= -->
+  @if (showPlayerPlaylistModal()) {
+    <div class="sheet-backdrop inplayer-modal-backdrop" (click)="closePlayerPlaylistModal()">
+      <div class="dialog-modal-card inplayer-dialog playlist-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
+        <header class="modal-header">
+          <h3>{{ t('player.addToPlaylist', 'Add to Playlist') }}</h3>
+          <button type="button" class="close-btn m3-icon-btn" (click)="closePlayerPlaylistModal()" aria-label="Close">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
+        </header>
+
+        <div class="modal-body playlist-modal-body">
+          @if (!showCreatePlaylistInput()) {
+            <button type="button" class="create-playlist-btn m3-btn-tonal" (click)="showCreatePlaylistInput.set(true)">
+              <vidora-icon name="playlist_add" style="font-size: 18px; vertical-align: middle;"></vidora-icon>
+              <span>{{ t('player.createNewPlaylist', 'Create New Playlist') }}</span>
+            </button>
+          } @else {
+            <div class="new-playlist-box">
+              <input
+                type="text"
+                class="dialog-text-input"
+                [value]="newPlaylistName()"
+                (input)="newPlaylistName.set($any($event.target).value)"
+                (keydown.enter)="createAndAddToPlaylist()"
+                [placeholder]="t('player.playlistNamePlaceholder', 'Playlist name...')"
+                autofocus
+              />
+              <div class="new-playlist-actions">
+                <button type="button" class="secondary-btn sm m3-btn-tonal" (click)="showCreatePlaylistInput.set(false)">{{ t('common.cancel', 'Cancel') }}</button>
+                <button type="button" class="primary-button sm m3-btn-filled" [disabled]="!newPlaylistName().trim()" (click)="createAndAddToPlaylist()">{{ t('player.createAndAdd', 'Create & Add') }}</button>
               </div>
             </div>
           }
 
+          <div class="playlists-picker-list">
+            @if (playlists().length === 0) {
+              <p class="empty-hint">{{ t('player.noPlaylistsYet', 'No playlists created yet. Create one above!') }}</p>
+            } @else {
+              @for (p of playlists(); track p.id) {
+                <button type="button" class="playlist-picker-item" (click)="addCurrentToPlaylist(p.id)">
+                  <div class="p-icon">
+                    <vidora-icon name="queue_music"></vidora-icon>
+                  </div>
+                  <div class="p-text">
+                    <span class="p-name">{{ p.name }}</span>
+                    <span class="p-count">{{ p.videos.length }} {{ p.videos.length === 1 ? 'video' : 'videos' }}</span>
+                  </div>
+                  <vidora-icon name="chevron_right" class="p-arrow"></vidora-icon>
+                </button>
+              }
+            }
+          </div>
         </div>
-        
-        <!-- Footer Action -->
-        <footer class="modal-footer">
-          <button type="button" class="primary-button" (click)="toggleInfoModal()">Done</button>
+
+        <footer class="modal-footer modal-actions">
+          <button type="button" class="secondary-btn m3-btn-tonal" (click)="closePlayerPlaylistModal()">{{ t('common.close', 'Close') }}</button>
         </footer>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- SMART MUX / SMART AUDIO PAIRING HUD & PROMPT               -->
+  <!-- ========================================================= -->
+  @if (showSmartMuxBanner() && smartMuxStatus(); as sm) {
+    <div class="smart-mux-overlay" [class.confirm-mode]="sm.state === 'AUDIO_FOUND'">
+      @if (sm.state === 'PLAYING_PAIRED') {
+        <div class="smart-mux-pill" role="status" aria-live="polite">
+          <div class="mux-icon-wrapper">
+            <vidora-icon name="music_note"></vidora-icon>
+          </div>
+          <div class="mux-text-stack">
+            <span class="mux-title">{{ t('player.smartAudioPaired', 'Smart Audio Paired') }}</span>
+            <span class="mux-subtitle">{{ sm.audio?.displayName || 'External Audio Track' }}</span>
+          </div>
+          <button class="mux-dismiss-btn" (click)="showSmartMuxBanner.set(false)" aria-label="Dismiss">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
+        </div>
+      } @else if (sm.state === 'AUDIO_FOUND') {
+        <div class="smart-mux-card" role="dialog" aria-modal="true">
+          <div class="mux-card-header">
+            <div class="mux-icon-badge">
+              <vidora-icon name="music_note"></vidora-icon>
+            </div>
+            <div class="mux-header-text">
+              <h4 class="mux-heading">{{ t('player.videoOnlyDetected', 'Video-Only File Detected') }}</h4>
+              <p class="mux-desc">{{ t('player.videoOnlyDesc', 'This video doesn\'t contain an audio track. Vidora found a matching audio file.') }}</p>
+            </div>
+          </div>
+
+          <div class="mux-candidate-details">
+            <div class="candidate-row">
+              <span class="candidate-name">{{ sm.audio?.displayName }}</span>
+              <span class="candidate-confidence">{{ sm.audio?.confidence }}% Match</span>
+            </div>
+          </div>
+
+          <div class="mux-card-actions">
+            <button class="mux-btn mux-btn-primary" (click)="confirmSmartMux()">
+              <vidora-icon name="play_arrow"></vidora-icon>
+              <span>{{ t('player.playWithAudio', 'Play With Audio') }}</span>
+            </button>
+            <button class="mux-btn mux-btn-secondary" (click)="playSilently()">
+              <vidora-icon name="volume_off"></vidora-icon>
+              <span>{{ t('player.playSilently', 'Play Silently') }}</span>
+            </button>
+          </div>
+        </div>
+      } @else if (sm.state === 'NO_AUDIO_FOUND') {
+        <div class="smart-mux-pill no-audio" role="status" aria-live="polite">
+          <div class="mux-icon-wrapper">
+            <vidora-icon name="volume_off"></vidora-icon>
+          </div>
+          <div class="mux-text-stack">
+            <span class="mux-title">{{ t('player.videoOnlyFile', 'Video-Only File') }}</span>
+            <span class="mux-subtitle">{{ t('player.noAudioFoundDesc', 'No matching audio found • Playing silently') }}</span>
+          </div>
+          <button class="mux-dismiss-btn" (click)="showSmartMuxBanner.set(false)" aria-label="Dismiss">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- PAUSE BANNER AD OVERLAY (EXACT USER REQUIREMENT 4)        -->
+  <!-- Center banner ad displayed ONLY when paused by user.      -->
+  <!-- Explicit close (X) button enables clean video frame       -->
+  <!-- viewing and screenshots without resuming playback.        -->
+  <!-- Automatically dismisses when playback resumes.            -->
+  <!-- ========================================================= -->
+  @if (shouldShowPauseAd()) {
+    <div class="player-pause-ad-overlay" (click)="$event.stopPropagation()">
+      <div class="player-pause-ad-card">
+        <div class="pause-ad-header">
+          <div class="ad-badge-wrap">
+            <span class="ad-badge-tag">Ad</span>
+            <span class="ad-sponsored-text">Sponsored</span>
+          </div>
+          <button type="button" class="close-pause-ad-btn" (click)="dismissPauseAd(); $event.stopPropagation()" aria-label="Close ad" title="Close ad">
+            <vidora-icon name="close"></vidora-icon>
+          </button>
+        </div>
+        <div class="pause-ad-content">
+          <app-native-ad-card slotId="player_paused" [compact]="true" />
+        </div>
       </div>
     </div>
   }

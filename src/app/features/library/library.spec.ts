@@ -25,7 +25,7 @@ describe('Library Component', () => {
   it('should play video on single tap when in normal mode', () => {
     expect(component.selectionMode()).toBe(false);
     const mockVideo = { id: 'v1', title: 'Video 1' } as any;
-    component.handleVideoClick(mockVideo);
+    component.handleVideoClick(new MouseEvent('click'), mockVideo);
     expect(component.selectionMode()).toBe(false);
   });
 

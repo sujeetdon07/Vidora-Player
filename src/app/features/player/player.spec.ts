@@ -1,10 +1,17 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Player } from './player';
 import { provideRouter } from '@angular/router';
+import { VideoScanner } from '../../core/services/library';
 
 describe('Player Component', () => {
   let component: Player;
   let fixture: ComponentFixture<Player>;
+
+  beforeAll(() => {
+    (VideoScanner as any).addListener = () => Promise.resolve({ remove: () => {} });
+    (VideoScanner as any).scanVideos = () => Promise.resolve({ videos: [] });
+    (VideoScanner as any).getVideoThumbnail = () => Promise.resolve({ thumbnail: '' });
+  });
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -25,9 +32,11 @@ describe('Player Component', () => {
     expect(component.selectedDecoder()).toBe('HW');
   });
 
-  it('should update decoder mode when selectDecoder is called', () => {
-    component.selectDecoder('SW');
+  it('should update decoder mode when selectDecoder is called', async () => {
+    await component.selectDecoder('SW');
     expect(component.selectedDecoder()).toBe('SW');
+    await component.selectDecoder('HW+');
+    expect(component.selectedDecoder()).toBe('HW+');
   });
 
   it('should handle repeat three-state cycle', () => {
@@ -53,3 +62,4 @@ describe('Player Component', () => {
     expect(component.isNightMode()).toBe(true);
   });
 });
+

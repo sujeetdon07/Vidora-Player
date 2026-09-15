@@ -1,4 +1,16 @@
 import { Injectable, signal, computed, effect } from '@angular/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+interface SystemBarPlugin {
+  setSystemBars(options: {
+    navigationBarColor: string;
+    isLight: boolean;
+    statusBarColor?: string;
+  }): Promise<{ success: boolean; navBarHeight?: number; statusBarHeight?: number }>;
+  getSystemInsets(): Promise<{ navBarHeight: number; statusBarHeight: number }>;
+}
+
+const SystemBar = registerPlugin<SystemBarPlugin>('SystemBar');
 
 export type ThemeMode = 'adaptive' | 'light' | 'dark';
 
@@ -23,7 +35,7 @@ export const CLASSIC_THEMES: ClassicColor[] = [
     rgb: '59, 130, 246',
     gradient: 'linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%)',
     contrastText: '#FFFFFF',
-    description: 'Chaupal signature energetic blue'
+    description: 'Vidora signature energetic blue'
   },
   {
     id: 'cyber-cyan',
@@ -387,7 +399,7 @@ export const CLASSIC_THEMES: ClassicColor[] = [
   }
 ];
 
-const THEME_STORAGE_KEY = 'chaupal_app_theme_v2';
+const THEME_STORAGE_KEY = 'vidora_app_theme_v2';
 
 interface StoredThemeData {
   mode: ThemeMode;
@@ -395,8 +407,8 @@ interface StoredThemeData {
 }
 
 const DEFAULT_THEME_DATA: StoredThemeData = {
-  mode: 'dark',
-  classicColorId: 'electric-blue'
+  mode: 'adaptive',
+  classicColorId: 'royal-amethyst'
 };
 
 @Injectable({
@@ -405,9 +417,9 @@ const DEFAULT_THEME_DATA: StoredThemeData = {
 export class ThemeService {
   readonly classicThemes = CLASSIC_THEMES;
 
-  // State Signals
-  private readonly modeSignal = signal<ThemeMode>('dark');
-  private readonly classicColorIdSignal = signal<string>('electric-blue');
+  // State Signals (defaulting to system-adaptive mode with Royal Amethyst identity)
+  private readonly modeSignal = signal<ThemeMode>('adaptive');
+  private readonly classicColorIdSignal = signal<string>('royal-amethyst');
   private readonly systemIsDarkSignal = signal<boolean>(true);
 
   // Read-only exports
@@ -435,6 +447,27 @@ export class ThemeService {
   constructor() {
     this.initSystemMediaQuery();
     this.loadFromStorage();
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        void SystemBar.getSystemInsets().then((res) => {
+          if (res?.navBarHeight && typeof document !== 'undefined') {
+            const navPx = `${res.navBarHeight}px`;
+            document.documentElement.style.setProperty('--system-nav-bar-height', navPx);
+            document.documentElement.style.setProperty('--safe-area-bottom', navPx);
+            document.documentElement.style.setProperty('--safe-area-inset-bottom', navPx);
+            document.documentElement.style.setProperty('--sab', navPx);
+          }
+          if (res?.statusBarHeight && typeof document !== 'undefined') {
+            const statusPx = `${res.statusBarHeight}px`;
+            document.documentElement.style.setProperty('--system-status-bar-height', statusPx);
+            document.documentElement.style.setProperty('--safe-area-top', statusPx);
+            document.documentElement.style.setProperty('--safe-area-inset-top', statusPx);
+            document.documentElement.style.setProperty('--sat', statusPx);
+          }
+        });
+      } catch {}
+    }
 
     // Re-apply whenever effective theme or active classic color changes
     effect(() => {
@@ -472,9 +505,15 @@ export class ThemeService {
     const query = window.matchMedia('(prefers-color-scheme: dark)');
     this.systemIsDarkSignal.set(query.matches);
 
-    query.addEventListener('change', (e) => {
+    const onChange = (e: MediaQueryListEvent | MediaQueryList) => {
       this.systemIsDarkSignal.set(e.matches);
-    });
+    };
+
+    if (query.addEventListener) {
+      query.addEventListener('change', onChange);
+    } else if ((query as any).addListener) {
+      (query as any).addListener(onChange);
+    }
   }
 
   private applyThemeToDOM(isLight: boolean, color: ClassicColor): void {
@@ -496,29 +535,98 @@ export class ThemeService {
       body.classList.add('theme-dark');
     }
 
-    // 2. CSS Custom Properties
+    // 2. CSS Custom Properties & Material 3 Semantic Color System
     root.style.setProperty('--primary-accent', color.hex);
     root.style.setProperty('--primary-accent-rgb', color.rgb);
     root.style.setProperty('--primary-accent-gradient', color.gradient);
     root.style.setProperty('--primary-accent-text', color.contrastText);
+    root.style.setProperty('--accent-color', color.hex);
+    root.style.setProperty('--accent-contrast', color.contrastText);
     root.style.setProperty('--bg-header', color.gradient);
     root.style.setProperty('--header-bg-solid', color.hex);
+    root.style.setProperty('--header-purple', color.gradient);
+
+    // Material 3 Semantic Color Tokens derived from active Classic Color
+    root.style.setProperty('--md-sys-color-primary', color.hex);
+    root.style.setProperty('--md-sys-color-on-primary', color.contrastText);
 
     if (isLight) {
-      root.style.setProperty('--bg-dark', '#f2f2f7');
+      root.style.setProperty('--md-sys-color-primary-container', `rgba(${color.rgb}, 0.12)`);
+      root.style.setProperty('--md-sys-color-on-primary-container', color.hex);
+      root.style.setProperty('--md-sys-color-surface', '#f8f9fe');
+      root.style.setProperty('--md-sys-color-on-surface', '#0f172a');
+      root.style.setProperty('--md-sys-color-surface-variant', '#e2e8f0');
+      root.style.setProperty('--md-sys-color-on-surface-variant', '#475569');
+      root.style.setProperty('--md-sys-color-surface-container-lowest', '#ffffff');
+      root.style.setProperty('--md-sys-color-surface-container-low', '#f8fafc');
+      root.style.setProperty('--md-sys-color-surface-container', '#f1f5f9');
+      root.style.setProperty('--md-sys-color-surface-container-high', '#e2e8f0');
+      root.style.setProperty('--md-sys-color-surface-container-highest', '#cbd5e1');
+      root.style.setProperty('--md-sys-color-outline', '#94a3b8');
+      root.style.setProperty('--md-sys-color-outline-variant', '#cbd5e1');
+      root.style.setProperty('--md-sys-color-error', '#ba1a1a');
+      root.style.setProperty('--md-sys-color-on-error', '#ffffff');
+      root.style.setProperty('--md-sys-color-error-container', '#ffdad6');
+      root.style.setProperty('--md-sys-color-on-error-container', '#410002');
+
+      root.style.setProperty('--app-background', '#f8f9fe');
+      root.style.setProperty('--app-background-secondary', '#ffffff');
+      root.style.setProperty('--app-surface', '#ffffff');
+      root.style.setProperty('--app-surface-elevated', '#f1f5f9');
+      root.style.setProperty('--bg-dark', '#f8f9fe');
       root.style.setProperty('--bg-surface', '#ffffff');
-      root.style.setProperty('--bg-surface-elevated', '#f3f4f6');
+      root.style.setProperty('--bg-surface-elevated', '#f1f5f9');
       root.style.setProperty('--border-color', 'rgba(0, 0, 0, 0.08)');
-      root.style.setProperty('--text-primary', '#111827');
-      root.style.setProperty('--text-secondary', '#4b5563');
+      root.style.setProperty('--divider-color', 'rgba(0, 0, 0, 0.06)');
+      root.style.setProperty('--text-primary', '#0f172a');
+      root.style.setProperty('--text-secondary', '#64748b');
+      root.style.setProperty('--text-tertiary', '#94a3b8');
+      root.style.setProperty('--text-muted', '#94a3b8');
+      root.style.setProperty('--icon-primary', '#0f172a');
+      root.style.setProperty('--icon-secondary', '#64748b');
+      root.style.setProperty('--icon-muted', '#94a3b8');
+      root.style.setProperty('--input-background', '#f1f5f9');
+      root.style.setProperty('--input-text', '#0f172a');
+      root.style.setProperty('--input-placeholder', '#94a3b8');
       root.style.setProperty('--card-shadow', '0 4px 20px rgba(0, 0, 0, 0.06)');
     } else {
-      root.style.setProperty('--bg-dark', '#000000');
+      root.style.setProperty('--md-sys-color-primary-container', `rgba(${color.rgb}, 0.24)`);
+      root.style.setProperty('--md-sys-color-on-primary-container', '#f1f5f9');
+      root.style.setProperty('--md-sys-color-surface', '#0b0c14');
+      root.style.setProperty('--md-sys-color-on-surface', '#f9fafb');
+      root.style.setProperty('--md-sys-color-surface-variant', '#1e1e2d');
+      root.style.setProperty('--md-sys-color-on-surface-variant', '#94a3b8');
+      root.style.setProperty('--md-sys-color-surface-container-lowest', '#05060a');
+      root.style.setProperty('--md-sys-color-surface-container-low', '#0f1019');
+      root.style.setProperty('--md-sys-color-surface-container', '#151624');
+      root.style.setProperty('--md-sys-color-surface-container-high', '#1c1d2e');
+      root.style.setProperty('--md-sys-color-surface-container-highest', '#25273c');
+      root.style.setProperty('--md-sys-color-outline', '#475569');
+      root.style.setProperty('--md-sys-color-outline-variant', '#334155');
+      root.style.setProperty('--md-sys-color-error', '#ffb4ab');
+      root.style.setProperty('--md-sys-color-on-error', '#690005');
+      root.style.setProperty('--md-sys-color-error-container', '#93000a');
+      root.style.setProperty('--md-sys-color-on-error-container', '#ffdad6');
+
+      root.style.setProperty('--app-background', '#0b0c14');
+      root.style.setProperty('--app-background-secondary', '#12121c');
+      root.style.setProperty('--app-surface', '#12121c');
+      root.style.setProperty('--app-surface-elevated', '#1b1b28');
+      root.style.setProperty('--bg-dark', '#0b0c14');
       root.style.setProperty('--bg-surface', '#12121c');
       root.style.setProperty('--bg-surface-elevated', '#1b1b28');
       root.style.setProperty('--border-color', 'rgba(255, 255, 255, 0.08)');
+      root.style.setProperty('--divider-color', 'rgba(255, 255, 255, 0.06)');
       root.style.setProperty('--text-primary', '#f9fafb');
       root.style.setProperty('--text-secondary', '#9ca3af');
+      root.style.setProperty('--text-tertiary', '#6b7280');
+      root.style.setProperty('--text-muted', '#64748b');
+      root.style.setProperty('--icon-primary', '#f9fafb');
+      root.style.setProperty('--icon-secondary', '#9ca3af');
+      root.style.setProperty('--icon-muted', '#64748b');
+      root.style.setProperty('--input-background', 'rgba(255, 255, 255, 0.08)');
+      root.style.setProperty('--input-text', '#f9fafb');
+      root.style.setProperty('--input-placeholder', '#6b7280');
       root.style.setProperty('--card-shadow', '0 4px 20px rgba(0, 0, 0, 0.35)');
     }
 
@@ -534,12 +642,43 @@ export class ThemeService {
     } catch {
       // ignore
     }
+
+    // 4. Android Native 3-Button Navigation Bar & Status Bar Sync
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const navBarColor = isLight ? '#f8f9fe' : '#0b0c14';
+        const statusBarColor = color.hex;
+        void SystemBar.setSystemBars({
+          navigationBarColor: navBarColor,
+          statusBarColor: statusBarColor,
+          isLight: isLight,
+        }).then((res) => {
+          if (res?.navBarHeight && typeof document !== 'undefined') {
+            const navPx = `${res.navBarHeight}px`;
+            document.documentElement.style.setProperty('--system-nav-bar-height', navPx);
+            document.documentElement.style.setProperty('--safe-area-bottom', navPx);
+            document.documentElement.style.setProperty('--safe-area-inset-bottom', navPx);
+            document.documentElement.style.setProperty('--sab', navPx);
+          }
+          if (res?.statusBarHeight && typeof document !== 'undefined') {
+            const statusPx = `${res.statusBarHeight}px`;
+            document.documentElement.style.setProperty('--system-status-bar-height', statusPx);
+            document.documentElement.style.setProperty('--safe-area-top', statusPx);
+            document.documentElement.style.setProperty('--safe-area-inset-top', statusPx);
+            document.documentElement.style.setProperty('--sat', statusPx);
+          }
+        });
+      }
+    } catch {
+      // Ignored on web
+    }
   }
+
 
   private loadFromStorage(): void {
     try {
       if (typeof localStorage === 'undefined') return;
-      const stored = localStorage.getItem(THEME_STORAGE_KEY);
+      const stored = localStorage.getItem(THEME_STORAGE_KEY) || localStorage.getItem('chaupal_app_theme_v2');
       if (stored) {
         const parsed = JSON.parse(stored) as Partial<StoredThemeData>;
         if (parsed.mode) this.modeSignal.set(parsed.mode);

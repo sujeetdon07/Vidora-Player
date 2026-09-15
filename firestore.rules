@@ -1,0 +1,73 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /feedback/{feedbackId} {
+
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly([
+          'rating',
+          'category',
+          'comment',
+          'appVersion',
+          'androidVersion',
+          'deviceModel',
+          'platform',
+          'createdAt',
+          'status'
+        ])
+        && request.resource.data.rating is string
+        && request.resource.data.category is string
+        && request.resource.data.comment is string
+        && request.resource.data.appVersion is string
+        && request.resource.data.androidVersion is string
+        && request.resource.data.deviceModel is string
+        && request.resource.data.platform is string
+        && request.resource.data.status == 'new'
+        && request.resource.data.comment.size() <= 5000
+        && request.resource.data.rating.size() <= 30
+        && request.resource.data.category.size() <= 50
+        && request.resource.data.appVersion.size() <= 30
+        && request.resource.data.androidVersion.size() <= 30
+        && request.resource.data.deviceModel.size() <= 100
+        && request.resource.data.platform.size() <= 20;
+
+      allow read: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /problem_reports/{reportId} {
+
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly([
+          'problemType',
+          'description',
+          'appVersion',
+          'androidVersion',
+          'deviceModel',
+          'platform',
+          'createdAt',
+          'status'
+        ])
+        && request.resource.data.problemType is string
+        && request.resource.data.description is string
+        && request.resource.data.appVersion is string
+        && request.resource.data.androidVersion is string
+        && request.resource.data.deviceModel is string
+        && request.resource.data.platform is string
+        && request.resource.data.status == 'new'
+        && request.resource.data.problemType.size() <= 100
+        && request.resource.data.description.size() <= 5000
+        && request.resource.data.appVersion.size() <= 30
+        && request.resource.data.androidVersion.size() <= 30
+        && request.resource.data.deviceModel.size() <= 100
+        && request.resource.data.platform.size() <= 20;
+
+      allow read: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

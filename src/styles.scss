@@ -1,3 +1,6 @@
+@use './styles/m3-tokens.scss' as *;
+@use './styles/m3-components.scss' as *;
+
 /* Global Styles & Reset */
 *,
 *::before,
@@ -9,6 +12,22 @@
   -webkit-tap-highlight-color: transparent !important;
   -webkit-tap-highlight-color: rgba(0, 0, 0, 0) !important;
   outline: none;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+html,
+body {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
 }
 
 button,
@@ -38,34 +57,144 @@ textarea {
 }
 
 :root {
-  --primary-accent: #3b82f6;
-  --primary-accent-rgb: 59, 130, 246;
-  --primary-accent-gradient: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+  /* Universal Responsive Safe Area and Navigation Bar Insets */
+  --system-nav-bar-height: 0px;
+  --system-status-bar-height: 0px;
+  --safe-area-inset-bottom: 0px;
+  --safe-area-inset-top: 0px;
+  --safe-area-inset-left: 0px;
+  --safe-area-inset-right: 0px;
+  --sab: 0px;
+  --sat: 0px;
+  --safe-area-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    var(--system-nav-bar-height, 0px),
+    var(--safe-area-inset-bottom, 0px),
+    var(--sab, 0px)
+  );
+  --safe-area-top: max(
+    env(safe-area-inset-top, 0px),
+    var(--system-status-bar-height, 0px),
+    var(--safe-area-inset-top, 0px),
+    var(--sat, 0px)
+  );
+
+  /* Dynamic AdMob Banner Layout Variables */
+  --banner-height: 0px;
+  --app-bottom-clearance: calc(var(--safe-area-bottom, 0px) + var(--banner-height, 0px));
+
+  --primary-accent: #8b5cf6;
+  --primary-accent-rgb: 139, 92, 246;
+  --primary-accent-gradient: linear-gradient(135deg, #8a2be2 0%, #7c3aed 50%, #9333ea 100%);
+  --header-purple: linear-gradient(135deg, #8a2be2 0%, #7c3aed 50%, #9333ea 100%);
   --primary-accent-text: #ffffff;
-  --bg-dark: #000000;
-  --bg-header: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
-  --bg-surface: #0e0e15;
-  --bg-surface-elevated: #181824;
+  --accent-color: #8b5cf6;
+  --accent-contrast: #ffffff;
+  --bg-header: linear-gradient(135deg, #8a2be2 0%, #7c3aed 50%, #9333ea 100%);
+  --header-bg-solid: #8b5cf6;
+
+  /* Default adaptive light values */
+  --app-background: #f8f9fe;
+  --app-background-secondary: #ffffff;
+  --app-surface: #ffffff;
+  --app-surface-elevated: #f1f5f9;
+  --bg-dark: #f8f9fe;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f1f5f9;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --divider-color: rgba(0, 0, 0, 0.06);
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --text-tertiary: #94a3b8;
+  --text-muted: #94a3b8;
+  --icon-primary: #0f172a;
+  --icon-secondary: #64748b;
+  --icon-muted: #94a3b8;
+  --input-background: #f1f5f9;
+  --input-text: #0f172a;
+  --input-placeholder: #94a3b8;
+  --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.theme-light) {
+    --app-background: #0b0c14;
+    --app-background-secondary: #12121c;
+    --app-surface: #12121c;
+    --app-surface-elevated: #1b1b28;
+    --bg-dark: #0b0c14;
+    --bg-surface: #12121c;
+    --bg-surface-elevated: #1b1b28;
+    --border-color: rgba(255, 255, 255, 0.08);
+    --divider-color: rgba(255, 255, 255, 0.06);
+    --text-primary: #f9fafb;
+    --text-secondary: #9ca3af;
+    --text-tertiary: #6b7280;
+    --text-muted: #64748b;
+    --icon-primary: #f9fafb;
+    --icon-secondary: #9ca3af;
+    --icon-muted: #64748b;
+    --input-background: rgba(255, 255, 255, 0.08);
+    --input-text: #f9fafb;
+    --input-placeholder: #6b7280;
+    --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  }
+}
+
+:root.theme-light,
+.theme-light {
+  --app-background: #f8f9fe;
+  --app-background-secondary: #ffffff;
+  --app-surface: #ffffff;
+  --app-surface-elevated: #f1f5f9;
+  --bg-dark: #f8f9fe;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f1f5f9;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --divider-color: rgba(0, 0, 0, 0.06);
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --text-tertiary: #94a3b8;
+  --text-muted: #94a3b8;
+  --icon-primary: #0f172a;
+  --icon-secondary: #64748b;
+  --icon-muted: #94a3b8;
+  --input-background: #f1f5f9;
+  --input-text: #0f172a;
+  --input-placeholder: #94a3b8;
+  --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+}
+
+:root.theme-dark,
+.theme-dark {
+  --app-background: #0b0c14;
+  --app-background-secondary: #12121c;
+  --app-surface: #12121c;
+  --app-surface-elevated: #1b1b28;
+  --bg-dark: #0b0c14;
+  --bg-surface: #12121c;
+  --bg-surface-elevated: #1b1b28;
   --border-color: rgba(255, 255, 255, 0.08);
+  --divider-color: rgba(255, 255, 255, 0.06);
   --text-primary: #f9fafb;
   --text-secondary: #9ca3af;
+  --text-tertiary: #6b7280;
+  --text-muted: #64748b;
+  --icon-primary: #f9fafb;
+  --icon-secondary: #9ca3af;
+  --icon-muted: #64748b;
+  --input-background: rgba(255, 255, 255, 0.08);
+  --input-text: #f9fafb;
+  --input-placeholder: #6b7280;
   --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
 }
 
-:root.theme-light {
-  --bg-dark: #f2f2f7;
-  --bg-header: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
-  --bg-surface: #ffffff;
-  --bg-surface-elevated: #f3f4f6;
-  --border-color: rgba(0, 0, 0, 0.08);
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
-}
 
 html,
 body {
   margin: 0;
+  height: 100%;
+  height: 100dvh;
   min-height: 100%;
   background: var(--bg-dark);
   color: var(--text-primary);
@@ -77,17 +206,23 @@ body {
     sans-serif;
   transition: background-color 0.25s ease, color 0.25s ease;
   overscroll-behavior-y: none;
+  overflow: hidden;
 }
 
 html.in-player,
 body.in-player,
 html:has(app-player),
-body:has(app-player) {
+body:has(app-player),
+app-root:has(app-player),
+app-player {
   background: transparent !important;
+  background-color: transparent !important;
 }
 
 body {
+  height: 100dvh;
   min-height: 100dvh;
+  overflow: hidden;
 }
 
 button,
@@ -96,3 +231,161 @@ textarea,
 select {
   font: inherit;
 }
+
+html,
+body,
+app-root {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100vw;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* Standardized Clean Icon Button (Material 3 48dp touch target) */
+.action-back-btn,
+.search-back-btn,
+.back-btn-header,
+.icon-btn,
+.action-icon-btn {
+  min-width: var(--m3-touch-target, 48px);
+  min-height: var(--m3-touch-target, 48px);
+  width: var(--m3-touch-target, 48px);
+  height: var(--m3-touch-target, 48px);
+  background: transparent !important;
+  border: none !important;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  box-shadow: none !important;
+  border-radius: var(--m3-corner-full, 9999px) !important;
+  transition: transform 0.12s ease, opacity 0.12s ease, background-color 0.15s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent !important;
+  outline: none !important;
+
+  svg {
+    width: 22px;
+    height: 22px;
+    fill: currentColor;
+    transition: transform 0.12s ease;
+  }
+
+  &:hover {
+    opacity: 0.85;
+    background: transparent !important;
+  }
+
+  &:active {
+    transform: scale(0.92);
+    opacity: 0.65;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+}
+
+
+/* Universal 2-Line Clamped Folder and Title Text Behavior */
+.folder-title,
+.folder-name-clamp,
+.folder-text-clamp,
+.two-line-clamp {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  word-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.28;
+}
+
+/* ===================================================== */
+/* UNIVERSAL HIGH-VISIBILITY TOGGLE SWITCH SYSTEM        */
+/* Ensures all toggle buttons are distinct and clear    */
+/* ===================================================== */
+.toggle-switch,
+.switch-toggle,
+.ios-toggle,
+.report-switch,
+.royal-toggle-switch {
+  box-sizing: border-box !important;
+  flex-shrink: 0 !important;
+  display: inline-block !important;
+  cursor: pointer !important;
+  -webkit-tap-highlight-color: transparent !important;
+  user-select: none !important;
+  transition: background 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.22s ease, box-shadow 0.22s ease !important;
+}
+
+/* Light Mode Toggle Track Inactive Visibility */
+.theme-light .toggle-switch:not(.active):not(.checked):not(.on),
+.theme-light .switch-toggle:not(.active):not(.checked):not(.on),
+.theme-light .ios-toggle:not(.active):not(.checked):not(.on),
+.theme-light .report-switch:not(.active):not(.checked):not(.on),
+.theme-light .royal-toggle-switch:not(.active):not(.checked):not(.on),
+:root.theme-light .toggle-switch:not(.active):not(.checked):not(.on),
+:root.theme-light .switch-toggle:not(.active):not(.checked):not(.on),
+:root.theme-light .ios-toggle:not(.active):not(.checked):not(.on),
+:root.theme-light .report-switch:not(.active):not(.checked):not(.on),
+:root.theme-light .royal-toggle-switch:not(.active):not(.checked):not(.on) {
+  background: #cbd5e1 !important;
+  border: 1.5px solid #94a3b8 !important;
+}
+
+/* Dark Mode Toggle Track Inactive Visibility */
+.theme-dark .toggle-switch:not(.active):not(.checked):not(.on),
+.theme-dark .switch-toggle:not(.active):not(.checked):not(.on),
+.theme-dark .ios-toggle:not(.active):not(.checked):not(.on),
+.theme-dark .report-switch:not(.active):not(.checked):not(.on),
+.theme-dark .royal-toggle-switch:not(.active):not(.checked):not(.on),
+:root.theme-dark .toggle-switch:not(.active):not(.checked):not(.on),
+:root.theme-dark .switch-toggle:not(.active):not(.checked):not(.on),
+:root.theme-dark .ios-toggle:not(.active):not(.checked):not(.on),
+:root.theme-dark .report-switch:not(.active):not(.checked):not(.on),
+:root.theme-dark .royal-toggle-switch:not(.active):not(.checked):not(.on) {
+  background: #1e293b !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.22) !important;
+}
+
+/* Active State for ALL toggles in both themes */
+.toggle-switch.active,
+.toggle-switch.checked,
+.toggle-switch.on,
+.switch-toggle.active,
+.switch-toggle.checked,
+.switch-toggle.on,
+.ios-toggle.active,
+.ios-toggle.checked,
+.ios-toggle.on,
+.report-switch.active,
+.report-switch.checked,
+.report-switch.on,
+.royal-toggle-switch.active,
+.royal-toggle-switch.checked,
+.royal-toggle-switch.on {
+  background: var(--primary-accent-gradient, var(--primary-accent, #3b82f6)) !important;
+  border-color: transparent !important;
+  box-shadow: 0 0 12px rgba(var(--primary-accent-rgb, 59, 130, 246), 0.45) !important;
+}
+
+/* Thumb/Knob crisp styling */
+.toggle-thumb,
+.toggle-knob,
+.ios-toggle-thumb,
+.report-switch-thumb,
+.toggle-handle {
+  background: #ffffff !important;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35) !important;
+}
+
+

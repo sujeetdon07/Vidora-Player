@@ -26,7 +26,8 @@ export interface PlayerSettings {
   theme: 'adaptive' | 'light' | 'dark';
 }
 
-const SETTINGS_STORAGE_KEY = 'chaupal-player-settings';
+const SETTINGS_STORAGE_KEY = 'vidora-player-settings';
+const LEGACY_SETTINGS_STORAGE_KEY = 'chaupal-player-settings';
 
 const DEFAULT_SETTINGS: PlayerSettings = {
   defaultSpeed: 1,
@@ -79,7 +80,7 @@ export class SettingsService {
       if (typeof localStorage === 'undefined') {
         return DEFAULT_SETTINGS;
       }
-      const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
+      const stored = localStorage.getItem(SETTINGS_STORAGE_KEY) || localStorage.getItem(LEGACY_SETTINGS_STORAGE_KEY);
       if (!stored) {
         return DEFAULT_SETTINGS;
       }
