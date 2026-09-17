@@ -10,7 +10,10 @@ import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -37,6 +40,7 @@ import com.google.android.gms.ads.nativead.NativeAdView;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(name = "AdMobNative")
 public class AdMobNativePlugin extends Plugin {
@@ -47,6 +51,204 @@ public class AdMobNativePlugin extends Plugin {
     private final Map<String, NativeAd> activeNativeAds = new ConcurrentHashMap<>();
     private final Map<String, NativeAdView> activeNativeAdViews = new ConcurrentHashMap<>();
     private FrameLayout nativeContainer;
+
+    private int cachedOffsetX = 0;
+    private int cachedOffsetY = 0;
+    private boolean hasCalculatedOffset = false;
+    private long lastOffsetUpdateTime = 0;
+
+    public static class GeometryUpdate {
+        public double x;
+        public double y;
+        public double width;
+        public double height;
+        public double headerBottom;
+        public boolean isVisible;
+    }
+
+    private final Map<String, GeometryUpdate> pendingGeometries = new ConcurrentHashMap<>();
+    private final AtomicBoolean isPositionUpdateScheduled = new AtomicBoolean(false);
+    private volatile boolean isContainerExplicitlyHidden = false;
+
+    @Override
+    public void load() {
+        super.load();
+        Activity activity = getActivity();
+        if (activity != null) {
+            activity.runOnUiThread(() -> {
+                try {
+                    WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                    if (webView != null) {
+                        webView.addJavascriptInterface(new Object() {
+                            @JavascriptInterface
+                            public void updatePosition(String slotId, double x, double y, double width, double height, double headerBottom, boolean isVisible) {
+                                AdMobNativePlugin.this.updatePositionDirect(slotId, x, y, width, height, headerBottom, isVisible);
+                            }
+
+                            @JavascriptInterface
+                            public void setContainerVisible(boolean visible) {
+                                AdMobNativePlugin.this.setContainerVisibleDirect(visible);
+                            }
+                        }, "VidoraNativeAdBridge");
+                        Log.i(TAG, "VidoraNativeAdBridge successfully registered on WebView");
+                    }
+                } catch (Exception e) {
+                    Log.e(TAG, "Failed to register VidoraNativeAdBridge on WebView", e);
+                }
+            });
+        }
+    }
+
+    public void setContainerVisibleDirect(boolean visible) {
+        isContainerExplicitlyHidden = !visible;
+        mainHandler.post(() -> {
+            if (nativeContainer != null) {
+                nativeContainer.setVisibility(isContainerExplicitlyHidden ? View.GONE : View.VISIBLE);
+            }
+            for (NativeAdView view : activeNativeAdViews.values()) {
+                if (view != null) {
+                    view.setVisibility(isContainerExplicitlyHidden ? View.GONE : View.VISIBLE);
+                }
+            }
+            if (visible) {
+                applyAllPositionUpdates();
+            }
+        });
+    }
+
+    private final Runnable positionUpdateRunnable = new Runnable() {
+        @Override
+        public void run() {
+            isPositionUpdateScheduled.set(false);
+            applyAllPositionUpdates();
+        }
+    };
+
+    public void updatePositionDirect(String slotId, double x, double y, double width, double height, double headerBottom, boolean isVisible) {
+        GeometryUpdate update = pendingGeometries.computeIfAbsent(slotId, k -> new GeometryUpdate());
+        synchronized (update) {
+            update.x = x;
+            update.y = y;
+            update.width = width;
+            update.height = height;
+            update.headerBottom = headerBottom;
+            update.isVisible = isVisible;
+        }
+
+        if (isPositionUpdateScheduled.compareAndSet(false, true)) {
+            mainHandler.post(positionUpdateRunnable);
+        }
+    }
+
+    private void applyAllPositionUpdates() {
+        Activity activity = getActivity();
+        FrameLayout container = nativeContainer;
+        if (activity == null || container == null) return;
+
+        if (isContainerExplicitlyHidden) {
+            container.setVisibility(View.GONE);
+            for (NativeAdView v : activeNativeAdViews.values()) {
+                if (v != null) v.setVisibility(View.GONE);
+            }
+            return;
+        }
+
+        updateOffsets(container);
+        float density = activity.getResources().getDisplayMetrics().density;
+
+        for (Map.Entry<String, GeometryUpdate> entry : pendingGeometries.entrySet()) {
+            String slotId = entry.getKey();
+            GeometryUpdate geom = entry.getValue();
+            NativeAdView view = activeNativeAdViews.get(slotId);
+            if (view == null) continue;
+
+            double x, y, width, height, headerBottom;
+            boolean isVisible;
+            synchronized (geom) {
+                x = geom.x;
+                y = geom.y;
+                width = geom.width;
+                height = geom.height;
+                headerBottom = geom.headerBottom;
+                isVisible = geom.isVisible;
+            }
+
+            if (!isVisible) {
+                view.setVisibility(View.GONE);
+                continue;
+            }
+
+            float xPx = (float) (x * density);
+            float yPx = (float) (y * density);
+            int widthPx = Math.round((float) (width * density));
+            int heightPx = Math.round((float) (height * density));
+            float headerBottomPx = (float) (headerBottom * density);
+
+            if (widthPx <= 10 || heightPx <= 10) {
+                view.setVisibility(View.GONE);
+                continue;
+            }
+
+            float targetX = xPx + cachedOffsetX;
+            float targetY = yPx + cachedOffsetY;
+
+            float viewBottomOnScreen = yPx + heightPx;
+            if (headerBottomPx > 0 && viewBottomOnScreen <= headerBottomPx) {
+                view.setVisibility(View.GONE);
+                continue;
+            }
+
+            if (headerBottomPx > 0 && yPx < headerBottomPx) {
+                int clipTop = (int) Math.ceil(headerBottomPx - yPx);
+                view.setClipBounds(new Rect(0, clipTop, widthPx, heightPx));
+            } else {
+                view.setClipBounds(null);
+            }
+
+            if (view.getParent() == null) {
+                container.addView(view);
+            }
+
+            ViewGroup.LayoutParams lp = view.getLayoutParams();
+            if (lp == null) {
+                FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(widthPx, heightPx);
+                flp.leftMargin = 0;
+                flp.topMargin = 0;
+                view.setLayoutParams(flp);
+            } else if (lp.width != widthPx || lp.height != heightPx) {
+                lp.width = widthPx;
+                lp.height = heightPx;
+                if (lp instanceof FrameLayout.LayoutParams) {
+                    ((FrameLayout.LayoutParams) lp).leftMargin = 0;
+                    ((FrameLayout.LayoutParams) lp).topMargin = 0;
+                }
+                view.setLayoutParams(lp);
+            }
+
+            view.setTranslationX(targetX);
+            view.setTranslationY(targetY);
+            view.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void updateOffsets(FrameLayout container) {
+        long now = System.currentTimeMillis();
+        if (!hasCalculatedOffset || now - lastOffsetUpdateTime > 1000) {
+            try {
+                View webView = getBridge().getWebView();
+                if (webView != null && container != null) {
+                    int[] webViewLoc = new int[2];
+                    webView.getLocationOnScreen(webViewLoc);
+                    int[] containerLoc = new int[2];
+                    container.getLocationOnScreen(containerLoc);
+                    cachedOffsetY = webViewLoc[1] - containerLoc[1];
+                    cachedOffsetX = webViewLoc[0] - containerLoc[0];
+                    hasCalculatedOffset = true;
+                    lastOffsetUpdateTime = now;
+                }
+            } catch (Exception ignored) {}
+        }
+    }
 
     private FrameLayout getOrCreateNativeContainer() {
         if (nativeContainer != null) {
@@ -59,8 +261,23 @@ public class AdMobNativePlugin extends Plugin {
         if (root == null) return null;
 
         nativeContainer = new FrameLayout(activity) {
-            @Override
-            public boolean dispatchTouchEvent(MotionEvent ev) {
+            private float downX = 0f;
+            private float downY = 0f;
+            private long downTime = 0L;
+            private boolean isDragging = false;
+            private boolean forwardedDown = false;
+            private int touchSlop = -1;
+
+            private int getSlop() {
+                if (touchSlop < 0) {
+                    touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                }
+                return touchSlop;
+            }
+
+            private View findHitChild(MotionEvent ev) {
+                int x = (int) ev.getX();
+                int y = (int) ev.getY();
                 for (int i = 0; i < getChildCount(); i++) {
                     View child = getChildAt(i);
                     if (child != null && child.getVisibility() == View.VISIBLE) {
@@ -71,12 +288,98 @@ public class AdMobNativePlugin extends Plugin {
                             hit.top += clip.top;
                             hit.bottom = hit.top + clip.height();
                         }
-                        if (hit.contains((int) ev.getX(), (int) ev.getY())) {
-                            return child.dispatchTouchEvent(ev);
+                        if (hit.contains(x, y)) {
+                            return child;
                         }
                     }
                 }
-                return false;
+                return null;
+            }
+
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent ev) {
+                View hitChild = findHitChild(ev);
+                View webView = getBridge() != null ? getBridge().getWebView() : null;
+
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = ev.getX();
+                        downY = ev.getY();
+                        downTime = ev.getEventTime();
+                        isDragging = false;
+                        forwardedDown = false;
+
+                        if (hitChild != null) {
+                            return super.dispatchTouchEvent(ev);
+                        }
+                        return false;
+
+                    case MotionEvent.ACTION_MOVE:
+                        if (isDragging) {
+                            if (webView != null) {
+                                return webView.dispatchTouchEvent(ev);
+                            }
+                            return false;
+                        }
+
+                        float dx = Math.abs(ev.getX() - downX);
+                        float dy = Math.abs(ev.getY() - downY);
+
+                        if (dy > getSlop() || dx > getSlop()) {
+                            isDragging = true;
+
+                            // Cancel native ad click/press state
+                            MotionEvent cancelEvent = MotionEvent.obtain(
+                                downTime, ev.getEventTime(),
+                                MotionEvent.ACTION_CANCEL,
+                                ev.getX(), ev.getY(), ev.getMetaState()
+                            );
+                            super.dispatchTouchEvent(cancelEvent);
+                            cancelEvent.recycle();
+
+                            // Forward ACTION_DOWN and then ACTION_MOVE to webView so list scrolls smoothly
+                            if (webView != null) {
+                                MotionEvent downEvent = MotionEvent.obtain(
+                                    downTime, downTime,
+                                    MotionEvent.ACTION_DOWN,
+                                    downX, downY, 0
+                                );
+                                webView.dispatchTouchEvent(downEvent);
+                                downEvent.recycle();
+                                forwardedDown = true;
+                                return webView.dispatchTouchEvent(ev);
+                            }
+                        }
+
+                        if (hitChild != null) {
+                            return super.dispatchTouchEvent(ev);
+                        }
+                        return false;
+
+                    case MotionEvent.ACTION_UP:
+                        if (isDragging) {
+                            isDragging = false;
+                            if (webView != null && forwardedDown) {
+                                return webView.dispatchTouchEvent(ev);
+                            }
+                            return false;
+                        }
+
+                        if (hitChild != null) {
+                            return super.dispatchTouchEvent(ev);
+                        }
+                        return false;
+
+                    case MotionEvent.ACTION_CANCEL:
+                        if (isDragging && webView != null && forwardedDown) {
+                            webView.dispatchTouchEvent(ev);
+                        }
+                        isDragging = false;
+                        forwardedDown = false;
+                        return super.dispatchTouchEvent(ev);
+                }
+
+                return super.dispatchTouchEvent(ev);
             }
         };
         nativeContainer.setLayoutParams(new FrameLayout.LayoutParams(
@@ -235,20 +538,26 @@ public class AdMobNativePlugin extends Plugin {
                 int heightPx = (int) Math.round((height != null && height > 0 ? height : 0.0) * density);
                 int headerBottomPx = (int) Math.round((headerBottom != null && headerBottom > 0 ? headerBottom : 0.0) * density);
 
-                int[] webViewLoc = new int[2];
-                getBridge().getWebView().getLocationOnScreen(webViewLoc);
-                int[] containerLoc = new int[2];
-                container.getLocationOnScreen(containerLoc);
-                int offsetY = webViewLoc[1] - containerLoc[1];
-                int offsetX = webViewLoc[0] - containerLoc[0];
+                if (widthPx <= 10 || heightPx <= 10) {
+                    Log.w(TAG, "[" + slotId + "] attachNativeView received invalid bounds: " + widthPx + "x" + heightPx + ". Skipping attach.");
+                    call.resolve();
+                    return;
+                }
+
+                updateOffsets(container);
+                int targetX = xPx + cachedOffsetX;
+                int targetY = yPx + cachedOffsetY;
 
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                        widthPx > 0 ? widthPx : ViewGroup.LayoutParams.MATCH_PARENT,
-                        heightPx > 0 ? heightPx : ViewGroup.LayoutParams.WRAP_CONTENT
+                        widthPx,
+                        heightPx
                 );
-                lp.leftMargin = xPx + offsetX;
-                lp.topMargin = yPx + offsetY;
+                lp.leftMargin = 0;
+                lp.topMargin = 0;
                 nativeAdView.setLayoutParams(lp);
+
+                nativeAdView.setTranslationX(targetX);
+                nativeAdView.setTranslationY(targetY);
 
                 // Apply clipping if partially under the header
                 int viewBottomOnScreen = yPx + heightPx;
@@ -288,63 +597,16 @@ public class AdMobNativePlugin extends Plugin {
         Double headerBottom = call.getDouble("headerBottom", 0.0);
         Boolean isVisible = call.getBoolean("isVisible", true);
 
-        mainHandler.post(() -> {
-            NativeAdView view = activeNativeAdViews.get(slotId);
-            Activity activity = getActivity();
-            FrameLayout container = nativeContainer;
-            if (view != null && activity != null && container != null) {
-                if (!Boolean.TRUE.equals(isVisible)) {
-                    view.setVisibility(View.GONE);
-                    call.resolve();
-                    return;
-                }
-
-                float density = activity.getResources().getDisplayMetrics().density;
-                int xPx = (int) Math.round((x != null ? x : 0.0) * density);
-                int yPx = (int) Math.round((y != null ? y : 0.0) * density);
-                int widthPx = (int) Math.round((width != null && width > 0 ? width : 0.0) * density);
-                int heightPx = (int) Math.round((height != null && height > 0 ? height : 0.0) * density);
-                int headerBottomPx = (int) Math.round((headerBottom != null && headerBottom > 0 ? headerBottom : 0.0) * density);
-
-                int[] webViewLoc = new int[2];
-                getBridge().getWebView().getLocationOnScreen(webViewLoc);
-                int[] containerLoc = new int[2];
-                container.getLocationOnScreen(containerLoc);
-                int offsetY = webViewLoc[1] - containerLoc[1];
-                int offsetX = webViewLoc[0] - containerLoc[0];
-
-                // If completely scrolled above/under the header, hide it
-                int viewBottomOnScreen = yPx + heightPx;
-                if (headerBottomPx > 0 && viewBottomOnScreen <= headerBottomPx) {
-                    view.setVisibility(View.GONE);
-                    call.resolve();
-                    return;
-                }
-
-                // If partially under the header, clip the top portion so it never overlaps navbar
-                if (headerBottomPx > 0 && yPx < headerBottomPx) {
-                    int clipTop = headerBottomPx - yPx;
-                    view.setClipBounds(new Rect(0, clipTop, widthPx, heightPx));
-                } else {
-                    view.setClipBounds(null);
-                }
-
-                if (view.getParent() == null) {
-                    container.addView(view);
-                }
-                ViewGroup.LayoutParams lp = view.getLayoutParams();
-                if (lp instanceof FrameLayout.LayoutParams) {
-                    FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) lp;
-                    flp.leftMargin = xPx + offsetX;
-                    flp.topMargin = yPx + offsetY;
-                    if (widthPx > 0) flp.width = widthPx;
-                    if (heightPx > 0) flp.height = heightPx;
-                    view.setLayoutParams(flp);
-                }
-                view.setVisibility(View.VISIBLE);
-            }
-            call.resolve();
-        });
+        updatePositionDirect(
+            slotId,
+            x != null ? x : 0.0,
+            y != null ? y : 0.0,
+            width != null ? width : 0.0,
+            height != null ? height : 0.0,
+            headerBottom != null ? headerBottom : 0.0,
+            Boolean.TRUE.equals(isVisible)
+        );
+        call.resolve();
     }
 
     /**
@@ -353,12 +615,8 @@ public class AdMobNativePlugin extends Plugin {
     @PluginMethod
     public void setNativeContainerVisible(PluginCall call) {
         Boolean visible = call.getBoolean("visible", true);
-        mainHandler.post(() -> {
-            if (nativeContainer != null) {
-                nativeContainer.setVisibility(Boolean.TRUE.equals(visible) ? View.VISIBLE : View.GONE);
-            }
-            call.resolve();
-        });
+        setContainerVisibleDirect(Boolean.TRUE.equals(visible));
+        call.resolve();
     }
 
     /**
@@ -418,6 +676,7 @@ public class AdMobNativePlugin extends Plugin {
             for (String slotId : activeNativeAds.keySet()) {
                 cleanupSlot(slotId);
             }
+            pendingGeometries.clear();
             activeNativeAds.clear();
             activeNativeAdViews.clear();
             call.resolve();
@@ -425,6 +684,7 @@ public class AdMobNativePlugin extends Plugin {
     }
 
     private void cleanupSlot(String slotId) {
+        pendingGeometries.remove(slotId);
         NativeAd ad = activeNativeAds.remove(slotId);
         if (ad != null) {
             try {
@@ -449,6 +709,7 @@ public class AdMobNativePlugin extends Plugin {
         for (String slotId : activeNativeAds.keySet()) {
             cleanupSlot(slotId);
         }
+        pendingGeometries.clear();
         activeNativeAds.clear();
         activeNativeAdViews.clear();
     }

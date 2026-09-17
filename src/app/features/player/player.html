@@ -1,10 +1,9 @@
 <div
-  class="player-page"
+  class="player-page theme-dark"
   [class.night-mode]="isNightMode()"
   [class.player-locked]="isLocked()"
   [class.native-active]="!isWeb"
-  [class.theme-light]="isLight()"
-  [class.theme-dark]="!isLight()"
+  [class.landscape-presentation]="isLandscapePresentation()"
 >
 
   <!-- ========================================================= -->
@@ -37,8 +36,8 @@
     <div 
       #videoContainer 
       class="native-player-container"
-      [style.transform]="'scale(' + zoomScale() + ') rotate(' + rotationAngle() + 'deg)'"
-      [style.transformOrigin]="'center'"
+      [style.transform]="isWeb ? ('scale(' + zoomScale() + ') rotate(' + (isLandscapePresentation() ? 90 : 0) + 'deg)') : null"
+      [style.transformOrigin]="isWeb ? 'center' : null"
       [style.filter]="isWeb ? 'brightness(' + brightnessLevel() + ')' : null"
     ></div>
   </div>
@@ -318,12 +317,14 @@
             <span class="tool-label">{{ playbackSpeed() }}x</span>
           </button>
 
-          <!-- 3. Rotate -->
-          <button type="button" class="tool-item" (click)="cycleOrientation()">
-            <div class="tool-icon">
+          <!-- 3. Rotate (Portrait ↔ Landscape toggle) -->
+          <button type="button" class="tool-item" (click)="cycleOrientation()"
+            [title]="isLandscapePresentation() ? 'Switch to Portrait' : 'Switch to Landscape'"
+            [attr.aria-label]="isLandscapePresentation() ? 'Switch to Portrait' : 'Switch to Landscape'">
+            <div class="tool-icon" [class.active-accent]="isLandscapePresentation()">
               <vidora-icon name="screen_rotation"></vidora-icon>
             </div>
-            <span class="tool-label">Rotate</span>
+            <span class="tool-label">{{ isLandscapePresentation() ? 'Portrait' : 'Landscape' }}</span>
           </button>
 
           <!-- 4. Snap -->
@@ -334,30 +335,16 @@
             <span class="tool-label">Snap</span>
           </button>
 
-          <!-- 5. Auto Orientation Lock (At place of Night mode) -->
-          <button 
-            type="button" 
-            class="tool-item" 
-            (click)="toggleOrientationLock()" 
-            [title]="isOrientationLocked() ? 'Orientation Locked (Tap for Auto-Rotate)' : 'Auto-Rotate (Tap to Lock Orientation)'"
-            [attr.aria-label]="isOrientationLocked() ? 'Orientation Locked' : 'Auto Orientation'"
-          >
-            <div class="tool-icon" [class.active-accent]="isOrientationLocked()">
-              <vidora-icon [name]="isOrientationLocked() ? 'screen_lock_rotation' : 'screen_rotation'"></vidora-icon>
+          <!-- 5. Night Mode -->
+          <button type="button" class="tool-item" (click)="toggleNightMode()" title="Toggle Night Mode">
+            <div class="tool-icon" [class.active-accent]="isNightMode()">
+              <vidora-icon name="dark_mode"></vidora-icon>
             </div>
-            <span class="tool-label">{{ isOrientationLocked() ? 'Locked' : 'Auto' }}</span>
+            <span class="tool-label">Night</span>
           </button>
 
           <!-- Hidden tools that expand on click -->
           @if (isToolsExpanded()) {
-            <!-- 6. Night (Shifted inside expansion after lock orientation) -->
-            <button type="button" class="tool-item" (click)="toggleNightMode()" title="Toggle Night Mode">
-              <div class="tool-icon" [class.active-accent]="isNightMode()">
-                <vidora-icon name="dark_mode"></vidora-icon>
-              </div>
-              <span class="tool-label">Night</span>
-            </button>
-
             <!-- 7. Loop (Three State Cycle: Off -> Repeat One -> Repeat All) -->
             <button type="button" class="tool-item" (click)="toggleRepeat()">
               <div class="tool-icon" [class.active-accent]="repeatMode() !== 'off'">
@@ -530,26 +517,46 @@
   <!-- Explicit close (X) allows clean frame viewing/screenshots -->
   <!-- Automatically vanishes when playback is resumed           -->
   <!-- ========================================================= -->
+  <!-- ========================================================= -->
+  <!-- PAUSE BANNER AD OVERLAY (EXACT USER REQUIREMENT)          -->
+  <!-- Centered Banner Ad with close button for clean screenshots-->
+  <!-- Automatically removed when playback resumes or on close   -->
+  <!-- ========================================================= -->
   @if (shouldShowPauseAd()) {
-    <div class="player-pause-ad-overlay" (click)="$event.stopPropagation()">
-      <div class="player-pause-ad-card" (click)="$event.stopPropagation()">
-        <div class="pause-ad-header">
+    <div class="player-pause-banner-overlay" (click)="$event.stopPropagation()">
+      <div class="player-pause-banner-box" (click)="$event.stopPropagation()">
+        <div class="pause-banner-top-bar">
           <div class="ad-badge-wrap">
             <span class="ad-badge-tag">AD</span>
-            <span class="ad-sponsored-text">Sponsored</span>
+            <span class="ad-sponsored-text">{{ t('player.sponsored', 'Sponsored') }}</span>
           </div>
           <button 
             type="button" 
-            class="close-pause-ad-btn" 
+            class="close-pause-banner-btn"
             (click)="dismissPauseAd(); $event.stopPropagation()"
-            title="Close Ad to inspect video frame"
+            title="Close Ad to take screenshot"
             aria-label="Close Ad"
           >
-            <vidora-icon name="close" [size]="16"></vidora-icon>
+            <vidora-icon name="close" [size]="14"></vidora-icon>
+            <span class="close-text">{{ t('common.close', 'Close') }}</span>
           </button>
         </div>
-        <div class="pause-ad-content">
-          <app-native-ad-card slotId="player_paused" [compact]="true" />
+
+        <div class="pause-banner-frame">
+          @if (!isNativePlatform()) {
+            <div class="web-banner-inner">
+              <div class="web-banner-brand">
+                <div class="banner-icon-box">
+                  <vidora-icon name="play_arrow" [size]="18"></vidora-icon>
+                </div>
+                <div class="banner-meta">
+                  <span class="banner-title">VidoVista Player</span>
+                  <span class="banner-desc">Ultra HD Video & Audio</span>
+                </div>
+              </div>
+              <button type="button" class="banner-install-btn">INSTALL</button>
+            </div>
+          }
         </div>
       </div>
     </div>
@@ -1708,20 +1715,6 @@
                 </div>
               </section>
 
-              <!-- SECTION: SCREEN ORIENTATION -->
-              <section class="settings-section">
-                <h4 class="section-title">{{ t('player.screenOrientation', 'SCREEN ORIENTATION') }}</h4>
-                <div class="chips-grid grid-4-cols">
-                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'auto'" (click)="setScreenOrientation('auto')">AUTO</button>
-                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'portrait'" (click)="setScreenOrientation('portrait')">PORTRAIT</button>
-                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'landscape'" (click)="setScreenOrientation('landscape')">LANDSCAPE</button>
-                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'sensor'" (click)="setScreenOrientation('sensor')">SENSOR</button>
-                  
-                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'locked_portrait'" (click)="setScreenOrientation('locked_portrait')">LOCKED PORTRAIT</button>
-                  <button type="button" class="chip-btn" [class.active]="currentOrientation() === 'locked_landscape'" (click)="setScreenOrientation('locked_landscape')">LOCKED LANDSCAPE</button>
-                </div>
-              </section>
-
               <!-- SECTION: HARDWARE DECODER -->
               <section class="settings-section">
                 <h4 class="section-title">{{ t('player.decoder', 'HARDWARE DECODER') }}</h4>
@@ -1979,9 +1972,9 @@
         <div class="confirm-system-card inplayer-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
           <h3 class="system-confirm-title">
             @if (playerDeleteTargetMode() === 'recycle') {
-              {{ t('library.allowMoveBin', 'Allow Vidora Player to move this video to bin?') }}
+              {{ t('library.allowMoveBin', 'Allow VidoVista to move this video to bin?') }}
             } @else {
-              {{ t('library.allowPermDelete', 'Allow Vidora Player to permanently delete this video?') }}
+              {{ t('library.allowPermDelete', 'Allow VidoVista to permanently delete this video?') }}
             }
           </h3>
 
@@ -2106,7 +2099,7 @@
             </div>
             <div class="mux-header-text">
               <h4 class="mux-heading">{{ t('player.videoOnlyDetected', 'Video-Only File Detected') }}</h4>
-              <p class="mux-desc">{{ t('player.videoOnlyDesc', 'This video doesn\'t contain an audio track. Vidora found a matching audio file.') }}</p>
+              <p class="mux-desc">{{ t('player.videoOnlyDesc', 'This video doesn\'t contain an audio track. VidoVista found a matching audio file.') }}</p>
             </div>
           </div>
 
@@ -2142,32 +2135,6 @@
           </button>
         </div>
       }
-    </div>
-  }
-
-  <!-- ========================================================= -->
-  <!-- PAUSE BANNER AD OVERLAY (EXACT USER REQUIREMENT 4)        -->
-  <!-- Center banner ad displayed ONLY when paused by user.      -->
-  <!-- Explicit close (X) button enables clean video frame       -->
-  <!-- viewing and screenshots without resuming playback.        -->
-  <!-- Automatically dismisses when playback resumes.            -->
-  <!-- ========================================================= -->
-  @if (shouldShowPauseAd()) {
-    <div class="player-pause-ad-overlay" (click)="$event.stopPropagation()">
-      <div class="player-pause-ad-card">
-        <div class="pause-ad-header">
-          <div class="ad-badge-wrap">
-            <span class="ad-badge-tag">Ad</span>
-            <span class="ad-sponsored-text">Sponsored</span>
-          </div>
-          <button type="button" class="close-pause-ad-btn" (click)="dismissPauseAd(); $event.stopPropagation()" aria-label="Close ad" title="Close ad">
-            <vidora-icon name="close"></vidora-icon>
-          </button>
-        </div>
-        <div class="pause-ad-content">
-          <app-native-ad-card slotId="player_paused" [compact]="true" />
-        </div>
-      </div>
     </div>
   }
 

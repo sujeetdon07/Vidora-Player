@@ -113,11 +113,11 @@ export class RecycleBinService {
     }
   }
 
-  private async ensureStoragePermission(): Promise<boolean> {
+  async ensureStoragePermission(_actionDescription: string = 'delete and manage'): Promise<boolean> {
     const has = await this.checkStorageAccess();
     if (!has) {
       const proceed = confirm(
-        'All Files Access (Manage Storage) permission is required to manage and delete files on your device.\n\nOpen Settings to grant permission?'
+        'All Files Access (Manage Storage) permission is required to safely delete and manage video files on your device.\n\nOpen Settings to allow permission?'
       );
       if (proceed) {
         await this.requestStorageAccess();
@@ -344,6 +344,10 @@ export class RecycleBinService {
     let restoredUri: string | undefined = item.originalUri || item.video.nativeUri;
 
     if (Capacitor.isNativePlatform() && item.trashPath) {
+      const granted = await this.ensureStoragePermission('restore');
+      if (!granted) {
+        return null;
+      }
       try {
         const res = await VideoScanner.restoreFromTrash({
           trashPath: item.trashPath,
@@ -425,48 +429,37 @@ export class RecycleBinService {
     );
     if (!items.length) return 0;
 
-    const idsToRemove = new Set(items.map((i) => i.id));
-    this.trashedSignal.update((current) => current.filter((t) => !idsToRemove.has(t.id)));
-    this.persist();
-
-    const videos = items.map((i) => i.video);
-    for (const v of videos) {
-      this.libraryService.removeVideo(v.id);
-      this.playlistService.removeVideoFromAll(v.id);
-    }
-
     if (Capacitor.isNativePlatform()) {
-      try {
-        const sampleVideo = items.find((i) => !!i.originalFolderPath)?.originalFolderPath
-          ? items.find((i) => !!i.originalFolderPath)
-          : items[0];
-        const folderPath = sampleVideo?.originalFolderPath || sampleVideo?.video.folderPath;
-        const nativeList = items.map((item) => ({
-          id: item.video.id.startsWith('device-') ? item.video.id.replace('device-', '') : item.video.id,
-          uri: item.video.nativeUri || item.video.src,
-          path: item.trashPath || item.video.filePath || (item.video.folderPath ? `${item.video.folderPath}/${item.video.title}` : undefined),
-        }));
-
-        await VideoScanner.deleteFolder({
-          folderName,
-          folderPath,
-          videos: nativeList,
-        });
-      } catch (e) {
-        console.warn('Failed to delete physical folder on device', e);
-        for (const item of items) {
-          await this.deleteFileFromDevice(item.video, item.trashPath);
-        }
+      const granted = await this.ensureStoragePermission('permanently delete folder');
+      if (!granted) {
+        return 0;
       }
     }
 
-    return items.length;
+    const videos = items.map((i) => i.video);
+    return await this.permanentlyDeleteBatch(videos, [folderName]);
   }
 
   async permanentlyDelete(id: string): Promise<boolean> {
     const item = this.trashedSignal().find((t) => t.id === id || t.video.id === id);
     const video = item ? item.video : this.libraryService.getVideo(id);
 
+    if (!video) return false;
+
+    if (Capacitor.isNativePlatform()) {
+      const granted = await this.ensureStoragePermission('permanently delete');
+      if (!granted) {
+        return false;
+      }
+    }
+
+    // 1. Delete physical file on device FIRST
+    const deleted = await this.deleteFileFromDevice(video, item?.trashPath);
+    if (!deleted && Capacitor.isNativePlatform()) {
+      return false;
+    }
+
+    // 2. Only remove from Trashed & Library & Playlists if deletion succeeded
     if (item) {
       this.trashedSignal.update((current) =>
         current.filter((t) => t.id !== item.id && t.video.id !== item.video.id)
@@ -474,38 +467,28 @@ export class RecycleBinService {
       this.persist();
     }
 
-    if (video) {
-      // 1. Remove from Library & playlists
-      this.libraryService.removeVideo(video.id);
-      this.playlistService.removeVideoFromAll(video.id);
-
-      // 2. Delete physical file on device (checks trashPath first, then original path)
-      await this.deleteFileFromDevice(video, item?.trashPath);
-      return true;
-    }
-
-    return false;
+    this.libraryService.removeVideo(video.id);
+    this.playlistService.removeVideoFromAll(video.id);
+    return true;
   }
 
   async permanentlyDeleteBatch(videos: Video[], folderNames?: string[]): Promise<number> {
     if (!videos || !videos.length) return 0;
 
-    const ids = new Set(videos.map((v) => v.id));
+    if (Capacitor.isNativePlatform()) {
+      const granted = await this.ensureStoragePermission('permanently delete');
+      if (!granted) {
+        return 0;
+      }
+    }
+
     const trashedMap = new Map<string, TrashedVideo>();
     for (const t of this.trashedSignal()) {
       trashedMap.set(t.id, t);
       if (t.video.id) trashedMap.set(t.video.id, t);
     }
 
-    this.trashedSignal.update((current) =>
-      current.filter((t) => !ids.has(t.id) && !ids.has(t.video.id))
-    );
-    this.persist();
-
-    for (const v of videos) {
-      this.libraryService.removeVideo(v.id);
-      this.playlistService.removeVideoFromAll(v.id);
-    }
+    const actuallyDeletedIds = new Set<string>();
 
     if (Capacitor.isNativePlatform()) {
       try {
@@ -517,13 +500,45 @@ export class RecycleBinService {
             path: t?.trashPath || video.filePath || (video.folderPath ? `${video.folderPath}/${video.title}` : undefined),
           };
         });
-        await VideoScanner.deleteVideoFiles({ videos: nativeList });
+        const res = await VideoScanner.deleteVideoFiles({ videos: nativeList });
+        if (res && res.success && res.count > 0) {
+          for (const v of videos) {
+            actuallyDeletedIds.add(v.id);
+          }
+        } else {
+          for (const v of videos) {
+            const t = trashedMap.get(v.id);
+            const ok = await this.deleteFileFromDevice(v, t?.trashPath);
+            if (ok) actuallyDeletedIds.add(v.id);
+          }
+        }
       } catch (e) {
-        console.warn('Failed to delete batch video files on device', e);
+        console.warn('Failed to delete batch video files on device, falling back', e);
         for (const v of videos) {
           const t = trashedMap.get(v.id);
-          await this.deleteFileFromDevice(v, t?.trashPath);
+          const ok = await this.deleteFileFromDevice(v, t?.trashPath);
+          if (ok) actuallyDeletedIds.add(v.id);
         }
+      }
+    } else {
+      for (const v of videos) {
+        actuallyDeletedIds.add(v.id);
+      }
+    }
+
+    if (actuallyDeletedIds.size === 0 && Capacitor.isNativePlatform()) {
+      return 0;
+    }
+
+    this.trashedSignal.update((current) =>
+      current.filter((t) => !actuallyDeletedIds.has(t.id) && !actuallyDeletedIds.has(t.video.id))
+    );
+    this.persist();
+
+    for (const v of videos) {
+      if (actuallyDeletedIds.has(v.id)) {
+        this.libraryService.removeVideo(v.id);
+        this.playlistService.removeVideoFromAll(v.id);
       }
     }
 
@@ -540,7 +555,7 @@ export class RecycleBinService {
       }
     }
 
-    return videos.length;
+    return actuallyDeletedIds.size;
   }
 
   async emptyRecycleBin(): Promise<number> {
@@ -548,10 +563,11 @@ export class RecycleBinService {
     const count = list.length;
     if (!count) return 0;
 
-    this.trashedSignal.set([]);
-    this.persist();
-
     if (Capacitor.isNativePlatform()) {
+      const granted = await this.ensureStoragePermission('empty Recycle Bin');
+      if (!granted) {
+        return 0;
+      }
       try {
         await VideoScanner.emptyTrash();
       } catch (e) {
@@ -561,6 +577,9 @@ export class RecycleBinService {
         await this.deleteFileFromDevice(item.video, item.trashPath);
       }
     }
+
+    this.trashedSignal.set([]);
+    this.persist();
 
     return count;
   }
@@ -585,19 +604,22 @@ export class RecycleBinService {
   // PRIVATE DEVICE-LEVEL FILE DELETION HELPERS
   // =========================================================
 
-  private async deleteFileFromDevice(video: Video, trashPath?: string): Promise<void> {
-    if (!video) return;
+  private async deleteFileFromDevice(video: Video, trashPath?: string): Promise<boolean> {
+    if (!video) return false;
 
     if (Capacitor.isNativePlatform()) {
       try {
         const rawId = video.id.startsWith('device-') ? video.id.replace('device-', '') : video.id;
         const uri = video.nativeUri || video.src;
         const path = trashPath || video.filePath || (video.folderPath ? `${video.folderPath}/${video.title}` : undefined);
-        await VideoScanner.deleteVideoFile({ id: rawId, uri, path });
+        const res = await VideoScanner.deleteVideoFile({ id: rawId, uri, path });
+        return !!(res && res.success && res.deleted);
       } catch (e) {
         console.warn('Failed to delete physical video file on device', e);
+        return false;
       }
     }
+    return true;
   }
 
   private loadFromStorage(): TrashedVideo[] {

@@ -6,9 +6,10 @@
     android:layout_height="match_parent"
     android:clipChildren="false"
     android:clipToPadding="false"
-    app:surface_type="surface_view"
+    app:surface_type="texture_view"
     app:use_controller="false"
     app:show_buffering="when_playing"
     android:keepScreenOn="true"
+    android:background="#000000"
     app:resize_mode="fit" />
 

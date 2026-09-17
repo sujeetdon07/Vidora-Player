@@ -136,8 +136,12 @@ export class RecycleBin implements OnInit, OnDestroy {
     const item = this.activePermanentDeleteVideo();
     if (!item) return;
     this.closePermanentDeleteModal();
-    await this.recycleBinService.permanentlyDelete(item.id);
-    this.showToast(`Permanently deleted from device`);
+    const ok = await this.recycleBinService.permanentlyDelete(item.id);
+    if (ok) {
+      this.showToast(`Permanently deleted from device`);
+    } else {
+      this.showToast(`Could not delete video. Storage permission may be required.`);
+    }
   }
 
   async restoreFolder(folder: TrashedFolder): Promise<void> {
@@ -160,7 +164,11 @@ export class RecycleBin implements OnInit, OnDestroy {
     if (!folder) return;
     this.closePermanentDeleteFolderModal();
     const count = await this.recycleBinService.permanentlyDeleteFolder(folder.name);
-    this.showToast(`Permanently deleted folder "${folder.name}" (${count} videos) from device`);
+    if (count > 0) {
+      this.showToast(`Permanently deleted folder "${folder.name}" (${count} videos) from device`);
+    } else {
+      this.showToast(`Could not delete folder. Storage permission may be required.`);
+    }
   }
 
   openEmptyBinModal(): void {
@@ -174,7 +182,11 @@ export class RecycleBin implements OnInit, OnDestroy {
   async confirmEmptyBin(): Promise<void> {
     this.closeEmptyBinModal();
     const count = await this.recycleBinService.emptyRecycleBin();
-    this.showToast(`Permanently emptied ${count} videos from device`);
+    if (count > 0) {
+      this.showToast(`Permanently emptied ${count} videos from device`);
+    } else {
+      this.showToast(`Could not empty Recycle Bin. Storage permission may be required.`);
+    }
   }
 
   private showToast(msg: string): void {

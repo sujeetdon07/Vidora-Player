@@ -24,6 +24,26 @@ allprojects {
     }
 }
 
+// =============================================================================
+// Android 15 Edge-to-Edge Compliance: Replace deprecated Play Core library
+// =============================================================================
+// The legacy monolithic 'com.google.android.play:core' library (which contains
+// HsdpShimActivity using the deprecated LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES)
+// is pulled in transitively by AdMob and Firebase. This global resolution strategy
+// intercepts it across ALL submodules (including Capacitor plugins) and replaces it
+// with the modern split Play library, eliminating the Play Console Android 15 warning.
+subprojects {
+    project.configurations.all {
+        resolutionStrategy.eachDependency { DependencyResolveDetails details ->
+            if (details.requested.group == 'com.google.android.play' &&
+                details.requested.name == 'core') {
+                details.useTarget 'com.google.android.play:app-update:2.1.0'
+                details.because 'Replace deprecated monolithic play:core (HsdpShimActivity) with modern split library for Android 15 edge-to-edge compliance'
+            }
+        }
+    }
+}
+
 task clean(type: Delete) {
     delete rootProject.buildDir
 }

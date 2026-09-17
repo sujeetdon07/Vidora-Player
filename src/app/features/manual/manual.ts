@@ -292,12 +292,12 @@ export class Manual implements OnInit, OnDestroy {
     {
       tag: 'Themes & Aesthetics',
       q: 'How does theme synchronization work across the app?',
-      a: 'Vidora Player features 36 Designer Classic Color Themes and 3 Ambiance Modes (Adaptive, Light, Dark). Whenever you pick a theme, all header gradients, borders, badges, buttons, and HUD controls update across the entire app synchronously in real time.'
+      a: 'VidoVista features 36 Designer Classic Color Themes and 3 Ambiance Modes (Adaptive, Light, Dark). Whenever you pick a theme, all header gradients, borders, badges, buttons, and HUD controls update across the entire app synchronously in real time.'
     },
     {
       tag: 'Pinch-to-Zoom',
       q: 'Can I zoom into any video format while playing?',
-      a: 'Yes! Vidora Player uses hardware-accelerated matrix transformations for Pinch-to-Zoom. It works with all MP4, MKV, WebM, and AVI videos at up to 400% magnification with zero stutter and zero video reloading.'
+      a: 'Yes! VidoVista uses hardware-accelerated matrix transformations for Pinch-to-Zoom. It works with all MP4, MKV, WebM, and AVI videos at up to 400% magnification with zero stutter and zero video reloading.'
     },
     {
       tag: 'Subtitles & Sync',

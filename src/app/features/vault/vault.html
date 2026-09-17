@@ -263,7 +263,7 @@
                       class="action-btn play-action"
                       [disabled]="vaultService.isTransferring(video.id)"
                       (click)="playVideo(video)"
-                      title="Play in Vidora Player"
+                      title="Play in VidoVista"
                     >
                       <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                       <span>{{ t('vault.play', 'Play') }}</span>
@@ -352,7 +352,7 @@
 
         <div class="dialog-card-body">
           <p class="dialog-desc-p">
-            <strong>"{{ video.title }}"</strong> will be restored to its original location (<strong>{{ video.originalFolderName }}</strong>) and will become visible again in Vidora Library and Gallery apps.
+            <strong>"{{ video.title }}"</strong> will be restored to its original location (<strong>{{ video.originalFolderName }}</strong>) and will become visible again in VidoVista Library and Gallery apps.
           </p>
         </div>
 
@@ -488,7 +488,7 @@
 
         <div class="dialog-card-body">
           <p style="font-size: 0.9rem; line-height: 1.5; opacity: 0.85; margin: 0 0 12px 0;">
-            Vidora Player uses local encryption to safeguard your private vault. For maximum privacy and security, no master passwords, backdoors, or bypass keys exist.
+            VidoVista uses local encryption to safeguard your private vault. For maximum privacy and security, no master passwords, backdoors, or bypass keys exist.
           </p>
           @if (biometricAvailable()) {
             <p style="font-size: 0.88rem; line-height: 1.5; color: #a78bfa; margin: 0;">

@@ -1,6 +1,7 @@
 <div 
   class="native-ad-placeholder" 
   [class.compact]="compact" 
+  [class.web-preview]="isWeb"
   #adContainer
   [attr.data-slot]="slotId"
 >
@@ -15,7 +16,7 @@
       <div class="web-preview-meta">
         <div class="web-preview-icon">🎬</div>
         <div class="web-preview-text">
-          <span class="web-headline">{{ adData()?.headline || 'Vidora Media Player Pro' }}</span>
+          <span class="web-headline">{{ adData()?.headline || 'VidoVista Media Player Pro' }}</span>
           <span class="web-body">{{ adData()?.body || 'Ultra-fast HD player with gestures & vault.' }}</span>
         </div>
         <button type="button" class="web-cta-btn">{{ adData()?.callToAction || 'INSTALL' }}</button>

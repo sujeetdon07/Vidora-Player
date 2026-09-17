@@ -129,6 +129,7 @@ interface Media3PlayerPlugin {
   setEqualizerBand(options: { band: number; level: number }): Promise<void>;
   setBassBoost(options: { strength: number }): Promise<void>;
   setOrientation(options: { orientation: string }): Promise<void>;
+  setVideoRotation(options: { rotation: number }): Promise<void>;
   setSystemBarsVisible(options: { visible: boolean }): Promise<void>;
   setScreenBrightness(options: { brightness: number }): Promise<void>;
   resetScreenBrightness(): Promise<void>;
@@ -370,15 +371,11 @@ export class PlayerService {
     const rect = this.container.getBoundingClientRect();
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
 
-    const isFull = this.fullscreen() || Math.abs(rect.width - window.innerWidth) < 5;
-    const w = isFull ? Math.max(window.innerWidth, window.screen.width) : rect.width;
-    const h = isFull ? Math.max(window.innerHeight, window.screen.height) : rect.height;
-
     return {
-      x: isFull ? 0 : Math.round(rect.left * dpr),
-      y: isFull ? 0 : Math.round(rect.top * dpr),
-      width: Math.round(w * dpr),
-      height: Math.round(h * dpr),
+      x: Math.round(rect.left * dpr),
+      y: Math.round(rect.top * dpr),
+      width: Math.round(rect.width * dpr),
+      height: Math.round(rect.height * dpr),
     };
   }
 
@@ -513,8 +510,11 @@ export class PlayerService {
       this.zone.run(() => {
         console.warn(`PlayerService: Native playback recovering attempt ${data.attempt}/${data.maxAttempts} (decoder: ${data.decoderMode})`);
         if (data.decoderMode === 'HW' || data.decoderMode === 'HW+' || data.decoderMode === 'SW') {
+          const previousMode = this.currentDecoderMode();
           this.currentDecoderMode.set(data.decoderMode);
-          this.decoderRecovered$.next(data.decoderMode);
+          if (previousMode !== data.decoderMode) {
+            this.decoderRecovered$.next(data.decoderMode);
+          }
         }
       });
     });
@@ -1456,12 +1456,21 @@ export class PlayerService {
     }
   }
 
-  async setOrientation(orientation: string): Promise<void> {
-    if (this.isWeb) return;
+  async setOrientation(_orientation: string): Promise<void> {
+    // No-op for Android 16 / large-screen compliance:
+    // Window orientation is managed naturally by the OS and device posture.
+    return Promise.resolve();
+  }
+
+  async setVideoRotation(rotation: number): Promise<void> {
+    if (this.isWeb) {
+      // Web: rotation is handled by the Angular CSS transform in the component.
+      return;
+    }
     try {
-      await Media3Player.setOrientation({ orientation });
-    } catch (e) {
-      console.warn('PlayerService: Failed to set orientation:', e);
+      await Media3Player.setVideoRotation({ rotation });
+    } catch (error) {
+      console.warn('PlayerService: Failed to set video rotation:', error);
     }
   }
 
@@ -1581,4 +1590,4 @@ export class PlayerService {
       console.warn('PlayerService: Failed to set play silently:', error);
     }
   }
-}
+}

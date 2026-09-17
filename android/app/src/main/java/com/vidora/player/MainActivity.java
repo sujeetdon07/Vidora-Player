@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
+import androidx.activity.EdgeToEdge;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -18,15 +19,23 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
-    public static int currentNavigationBarColor = Color.parseColor("#0b0c14");
+    public static int currentNavigationBarColor = Color.parseColor("#070913");
     public static boolean currentLightNavigationBar = false;
-    public static int currentStatusBarColor = Color.parseColor("#8b5cf6");
+    public static int currentStatusBarColor = Color.parseColor("#070913");
     public static boolean currentLightStatusBar = false;
     public static int currentNavBarHeightDp = 0;
     public static int currentStatusBarHeightDp = 0;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        /*
+         * EdgeToEdge.enable() must be called FIRST, before registering plugins or
+         * initializing Capacitor. This is the modern backward-compatible replacement
+         * for manual window flag manipulation (LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES)
+         * and satisfies the Android 15 edge-to-edge Play Console requirement.
+         */
+        EdgeToEdge.enable(this);
+
         /*
          * Register custom native plugins before
          * Capacitor initializes the bridge.
@@ -40,6 +49,11 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ProblemReportPlugin.class);
 
         super.onCreate(savedInstanceState);
+        Window window = getWindow();
+        if (window != null) {
+            WindowCompat.setDecorFitsSystemWindows(window, false);
+            AndroidCompatibility.applyDisplayCutoutMode(window);
+        }
         AndroidCompatibility.logCompatibilitySummary(this);
         setupWindowInsetsListener();
         applyCurrentSystemBars(this);

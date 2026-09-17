@@ -12,6 +12,7 @@ import { SortLayoutSheetComponent } from '../../shared/components/sort-layout-sh
 import { VidoraIconComponent } from '../../shared/components/vidora-icon';
 import { NativeAdCardComponent } from '../../shared/components/native-ad-card/native-ad-card.component';
 import { insertFolderNativeAds, FolderUiItem } from '../../core/utils/folder-ads.util';
+import { AdMobService } from '../../core/services/admob';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import { RecycleBinService } from '../../core/services/recycle-bin';
@@ -47,6 +48,7 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
   readonly sortLayout = inject(SortLayoutService);
   readonly recycleBinService = inject(RecycleBinService);
   readonly vaultService = inject(VaultService);
+  private readonly admobService = inject(AdMobService);
   readonly isLight = this.themeService.isLight;
   readonly recycleBinCount = this.recycleBinService.trashedCount;
 
@@ -93,6 +95,12 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
         this.navService.goBack('/');
       }
     });
+
+    // Synchronize overlay states with AdMobService to immediately hide native ads behind modals
+    effect(() => {
+      const isOverlayOpen = this.isAnyLibraryOverlayOpen();
+      this.admobService.setOverlayActive('library-overlays', isOverlayOpen);
+    }, { allowSignalWrites: true });
   }
 
   ngAfterViewInit(): void {
@@ -165,6 +173,24 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
   });
 
   readonly sortMenuOpen = signal(false);
+
+  // Synchronize all overlay states with AdMobService to immediately hide native ads behind modals / dialogs
+  readonly isAnyLibraryOverlayOpen = computed(() => {
+    return (
+      this.sortLayout.isModalOpen() ||
+      this.searchActive() ||
+      this.selectionMenuOpen() ||
+      this.markAsModalOpen() ||
+      this.moveModalOpen() ||
+      this.sortMenuOpen() ||
+      this.playlistSelectActive() ||
+      this.batchDeleteActive() ||
+      this.activeMenuVideo() !== null ||
+      this.activeInfoVideo() !== null ||
+      this.activeRenameVideo() !== null ||
+      this.activeDeleteVideo() !== null
+    );
+  });
 
   toggleSortMenu(): void {
     this.sortMenuOpen.update(v => !v);
@@ -489,6 +515,7 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
   }
 
   ngOnDestroy(): void {
+    this.admobService.setOverlayActive('library-overlays', false);
     if (this.contentArea?.nativeElement) {
       this.videoState.setLibraryScroll(this.activeFolder(), this.contentArea.nativeElement.scrollTop);
     }
@@ -1050,24 +1077,41 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
       this.closeDeleteModal();
       if (list.length) {
         if (isPermanent) {
-          await this.recycleBinService.permanentlyDeleteBatch(list);
-          this.showToast(`Permanently deleted ${list.length} videos from device`);
+          const count = await this.recycleBinService.permanentlyDeleteBatch(list);
+          if (count > 0) {
+            this.showToast(`Permanently deleted ${count} videos from device`);
+            this.exitSelectionMode();
+          } else {
+            this.showToast('Could not delete videos. Storage permission may be required.');
+          }
         } else {
-          await this.recycleBinService.moveBatchToRecycleBin(list);
-          this.showToast(`Moved ${list.length} videos to Recycle Bin (kept for 30 days) 🗑️`);
+          const count = await this.recycleBinService.moveBatchToRecycleBin(list);
+          if (count > 0) {
+            this.showToast(`Moved ${count} videos to Recycle Bin (kept for 30 days) 🗑️`);
+            this.exitSelectionMode();
+          } else {
+            this.showToast('Could not move videos to Recycle Bin. Storage permission may be required.');
+          }
         }
-        this.exitSelectionMode();
       }
     } else {
       const video = this.activeDeleteVideo();
       this.closeDeleteModal();
       if (video) {
         if (isPermanent) {
-          await this.recycleBinService.permanentlyDelete(video.id);
-          this.showToast('Permanently deleted from device');
+          const ok = await this.recycleBinService.permanentlyDelete(video.id);
+          if (ok) {
+            this.showToast('Permanently deleted from device');
+          } else {
+            this.showToast('Could not delete video. Storage permission may be required.');
+          }
         } else {
-          await this.recycleBinService.moveToRecycleBin(video);
-          this.showToast('Moved to Recycle Bin (kept for 30 days) 🗑️');
+          const ok = await this.recycleBinService.moveToRecycleBin(video);
+          if (ok) {
+            this.showToast('Moved to Recycle Bin (kept for 30 days) 🗑️');
+          } else {
+            this.showToast('Could not move video to Recycle Bin. Storage permission may be required.');
+          }
         }
       }
     }

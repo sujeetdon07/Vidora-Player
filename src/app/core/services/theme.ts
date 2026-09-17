@@ -35,7 +35,7 @@ export const CLASSIC_THEMES: ClassicColor[] = [
     rgb: '59, 130, 246',
     gradient: 'linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%)',
     contrastText: '#FFFFFF',
-    description: 'Vidora signature energetic blue'
+    description: 'VidoVista signature energetic blue'
   },
   {
     id: 'cyber-cyan',
@@ -495,6 +495,26 @@ export class ThemeService {
    */
   getColorById(id: string): ClassicColor {
     return this.classicThemes.find(c => c.id === id) || this.classicThemes[0];
+  }
+
+  setPlayerCinemaBars(): void {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        void SystemBar.setSystemBars({
+          navigationBarColor: '#000000',
+          statusBarColor: '#000000',
+          isLight: false,
+        });
+      } catch {}
+    }
+  }
+
+  restoreThemeBars(): void {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        this.applyThemeToDOM(this.isLightMode(), this.activeClassicColor());
+      } catch {}
+    }
   }
 
   private initSystemMediaQuery(): void {

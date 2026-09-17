@@ -2,17 +2,19 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.vidora.player',
-  appName: 'Vidora Player',
+  appName: 'VidoVista',
   webDir: 'dist/vidora-player/browser',
-  backgroundColor: '#000000',
+  backgroundColor: '#070913',
 
   plugins: {
     SplashScreen: {
-      launchShowDuration: 0,
+      launchShowDuration: 1500,
       launchAutoHide: true,
       launchFadeOutDuration: 200,
-      backgroundColor: '#000000',
       showSpinner: false,
+      androidScaleType: 'CENTER_CROP',
+      splashFullScreen: true,
+      splashImmersive: true,
     },
     Media: {
       androidGalleryMode: true,

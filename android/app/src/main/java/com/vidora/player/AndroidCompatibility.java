@@ -174,9 +174,29 @@ public final class AndroidCompatibility {
     // =========================================================================
 
     /**
-     * Applies system bar icon appearance and colors cleanly using WindowCompat and
-     * WindowInsetsControllerCompat without relying on deprecated systemUiVisibility.
-     * Legacy color calls are safely isolated to Android 10–14 where edge-to-edge is not mandatory.
+     * Configures the window to extend into display cutout areas (punch-holes, notches)
+     * using the modern, non-deprecated LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS for API 30+.
+     * On Android 15+ (API 35+), LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS is standard and enforced
+     * for non-floating windows, while LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES is deprecated.
+     */
+    public static void applyDisplayCutoutMode(@Nullable Window window) {
+        if (window == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams attrs = window.getAttributes();
+                attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                window.setAttributes(attrs);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "applyDisplayCutoutMode error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Applies system bar icon appearance (light vs dark status and navigation bar icons)
+     * cleanly using WindowCompat and WindowInsetsControllerCompat without relying on
+     * deprecated systemUiVisibility or setStatusBarColor / setNavigationBarColor APIs.
+     * System bar backgrounds remain fully transparent for Android 15 edge-to-edge compliance.
      */
     public static void applySystemBars(
         @Nullable Window window,
@@ -195,15 +215,6 @@ public final class AndroidCompatibility {
             if (insetsController != null) {
                 insetsController.setAppearanceLightStatusBars(lightStatusBar);
                 insetsController.setAppearanceLightNavigationBars(lightNavigationBar);
-            }
-
-            // On Android 15+ (API 35+), edge-to-edge is enforced by the OS.
-            // Direct calls to setStatusBarColor / setNavigationBarColor are deprecated and no-op.
-            // On Android 10–14 (API 29–34), apply window bar background colors safely.
-            if (!isEdgeToEdgeEnforced()) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-                window.setStatusBarColor(statusBarColor);
-                window.setNavigationBarColor(navigationBarColor);
             }
         } catch (Exception e) {
             Log.w(TAG, "applySystemBars error: " + e.getMessage());

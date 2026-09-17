@@ -1,9 +1,10 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, inject, signal, untracked } from '@angular/core';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   AdMob,
   AdmobConsentStatus,
   BannerAdPosition,
+  BannerAdSize,
   BannerAdPluginEvents,
   AdOptions,
 } from '@capacitor-community/admob';
@@ -78,6 +79,7 @@ export class AdMobService {
   readonly isBannerVisible = signal(false);
   readonly isBannerLoaded = signal(false);
   readonly bannerHeight = signal(0);
+  readonly isPlayerPauseBannerVisible = signal(false);
 
   // Native Ads Map: slotId -> NativeAdData
   readonly nativeAds = signal<Map<string, NativeAdData>>(new Map());
@@ -87,8 +89,69 @@ export class AdMobService {
   private isPreloadingInterstitial = false;
   private initPromise: Promise<void> | null = null;
 
+  // Active overlay locks to prevent native ads from overlapping modals / sheets / dialogs
+  private readonly overlayLocks = signal<Set<string>>(new Set());
+  private domModalObserver?: MutationObserver;
+
   constructor() {
     this.setupListeners();
+    this.setupDomModalObserver();
+  }
+
+  setOverlayActive(lockKey: string, active: boolean): void {
+    untracked(() => {
+      const current = new Set(this.overlayLocks());
+      if (active) {
+        current.add(lockKey);
+      } else {
+        current.delete(lockKey);
+      }
+      this.overlayLocks.set(current);
+      const shouldBeVisible = current.size === 0;
+      void this.setContainerVisible(shouldBeVisible);
+    });
+  }
+
+  isAnyOverlayActive(): boolean {
+    return this.overlayLocks().size > 0;
+  }
+
+  private setupDomModalObserver(): void {
+    if (typeof window === 'undefined' || typeof MutationObserver === 'undefined') {
+      return;
+    }
+
+    const modalSelector =
+      '.search-overlay, .search-modal, .playlists-backdrop, .playlists-sheet, .drawer-overlay, ' +
+      '.drawer-container, .sheet-backdrop, .sheet-modal, .modal-backdrop, .app-dialog-backdrop, ' +
+      '.m3-dialog-scrim, .m3-bottom-sheet-scrim, .context-menu-backdrop, ' +
+      '[role="dialog"], .folder-options-sheet, .video-options-sheet';
+
+    const checkModals = () => {
+      const hasModal = !!document.querySelector(modalSelector);
+      const currentLocks = this.overlayLocks();
+      const hadDomLock = currentLocks.has('dom-modal-watcher');
+      if (hasModal !== hadDomLock) {
+        this.setOverlayActive('dom-modal-watcher', hasModal);
+      }
+    };
+
+    const attachObserver = () => {
+      if (!document.body) {
+        setTimeout(attachObserver, 50);
+        return;
+      }
+      this.domModalObserver = new MutationObserver(() => {
+        checkModals();
+      });
+      this.domModalObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+      });
+      checkModals();
+    };
+
+    attachObserver();
   }
 
   async initAdMobAndUmp(): Promise<void> {
@@ -157,7 +220,7 @@ export class AdMobService {
     }
 
     // Do not load ads if video player is currently active
-    if (this.playerService.isPlaying() && slotId !== 'player_paused') {
+    if (this.playerService.isPlaying()) {
       return null;
     }
 
@@ -178,11 +241,11 @@ export class AdMobService {
         // Web preview fallback
         const mock: NativeAdData = {
           slotId,
-          headline: 'Vidora Media Player Pro',
+          headline: 'VidoVista Media Player Pro',
           body: 'Enjoy seamless 4K video playback, custom themes, and smart library management.',
           callToAction: 'INSTALL',
-          advertiser: 'Vidora Systems',
-          iconUrl: 'assets/icon/favicon.png',
+          advertiser: 'VidoVista Systems',
+          iconUrl: 'assets/icon.png',
           hasVideo: true,
           aspectRatio: 1.777,
           duration: 15,
@@ -254,8 +317,26 @@ export class AdMobService {
 
   async setContainerVisible(visible: boolean): Promise<void> {
     if (!Capacitor.isNativePlatform()) return;
+    // Safety check: do not unhide container if any modal lock is still active
+    const effectiveVisible = visible && this.overlayLocks().size === 0;
+
+    // 1. Direct synchronous call to Android JavascriptInterface for ZERO latency
     try {
-      await AdMobNative.setNativeContainerVisible({ visible });
+      const bridge = (
+        window as unknown as {
+          VidoraNativeAdBridge?: {
+            setContainerVisible?: (v: boolean) => void;
+          };
+        }
+      ).VidoraNativeAdBridge;
+      if (bridge && typeof bridge.setContainerVisible === 'function') {
+        bridge.setContainerVisible(effectiveVisible);
+      }
+    } catch (e) {}
+
+    // 2. Standard Capacitor plugin bridge call
+    try {
+      await AdMobNative.setNativeContainerVisible({ visible: effectiveVisible });
     } catch (err) {}
   }
 
@@ -322,6 +403,7 @@ export class AdMobService {
   }
 
   async hideBottomBanner(): Promise<void> {
+    const wasVisible = this.isBannerVisible();
     this.isBannerVisible.set(false);
     this.isBannerLoaded.set(false);
     this.bannerHeight.set(0);
@@ -329,10 +411,58 @@ export class AdMobService {
       document.documentElement.style.setProperty('--banner-height', '0px');
     }
 
-    if (!Capacitor.isNativePlatform()) return;
+    if (!Capacitor.isNativePlatform() || !wasVisible) return;
     try {
-      await AdMob.hideBanner();
+      await AdMob.removeBanner();
     } catch (err) {}
+  }
+
+  // =========================================================
+  // 4. CENTER BANNER AD FOR PLAYER SCREEN (WHEN VIDEO IS PAUSED)
+  // =========================================================
+
+  async showPlayerPauseBanner(): Promise<void> {
+    if (!Capacitor.isNativePlatform()) {
+      this.isPlayerPauseBannerVisible.set(true);
+      return;
+    }
+
+    if (!this.isInitialized()) {
+      await this.initAdMobAndUmp();
+    }
+
+    if (!this.canRequestAds()) return;
+    if (this.isPlayerPauseBannerVisible()) return;
+
+    this.isPlayerPauseBannerVisible.set(true);
+
+    try {
+      // Remove any prior banner instance to guarantee fresh layout placement at CENTER
+      await AdMob.removeBanner().catch(() => {});
+
+      await AdMob.showBanner({
+        adId: ADMOB_CONFIG.bannerAdUnitId,
+        position: BannerAdPosition.CENTER,
+        adSize: BannerAdSize.BANNER,
+        isTesting: false,
+        margin: 0,
+      });
+      console.log('AdMobService: Player pause center banner shown successfully.');
+    } catch (err) {
+      console.warn('AdMobService: Player pause banner failed to show:', err);
+    }
+  }
+
+  async hidePlayerPauseBanner(): Promise<void> {
+    this.isPlayerPauseBannerVisible.set(false);
+    if (!Capacitor.isNativePlatform()) return;
+
+    try {
+      await AdMob.removeBanner();
+      console.log('AdMobService: Player pause center banner removed.');
+    } catch (err) {
+      // Ignored
+    }
   }
 
   // =========================================================

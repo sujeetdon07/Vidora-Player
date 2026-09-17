@@ -32,6 +32,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: calc(44px + max(15px, env(safe-area-inset-top, 0px)) + 14px);
   padding: max(15px, env(safe-area-inset-top, 0px)) 16px 14px;
   background: var(--bg-header, var(--primary-accent-gradient)) !important;
   position: sticky;
@@ -264,8 +265,10 @@
   background: transparent;
   border: none;
   color: #ffffff !important;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -296,7 +299,7 @@
 
   h1 {
     margin: 0;
-    font-size: 18px;
+    font-size: 20px;
     font-weight: 700;
     color: #ffffff !important;
     letter-spacing: -0.2px;
@@ -495,12 +498,14 @@
 .content-area {
   flex: 1;
   min-height: 0;
-  padding: 8px 10px calc(16px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px))) 16px;
+  padding: 10px 16px calc(16px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px))) 16px;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   box-sizing: border-box;
+  width: 100%;
+  max-width: 100vw;
 }
 
 .empty-state {
@@ -531,19 +536,25 @@
   flex-direction: column;
   gap: 8px;
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .library-ad-item-wrapper {
   width: 100%;
+  max-width: 100%;
   box-sizing: border-box;
   display: flex;
   justify-content: center;
-  margin: 6px 0;
+  margin: 8px 0;
 
   &.grid-span {
     grid-column: 1 / -1;
     width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     margin: 8px 0;
+    overflow: hidden;
   }
 }
 
@@ -600,7 +611,8 @@
   .thumbnail-frame {
     position: relative;
     width: 108px;
-    height: 64px;
+    height: 60px;
+    aspect-ratio: 16 / 9;
     border-radius: 8px;
     overflow: hidden;
     background: var(--bg-surface-elevated, #1b1b28);
@@ -852,19 +864,30 @@
 /* 2. GRID LAYOUT STYLING */
 .videos-container.grid-layout {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 
   .video-card-item {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
     cursor: pointer;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
   }
 
   .thumbnail-frame {
     position: relative;
     aspect-ratio: 16 / 9;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     border-radius: 8px;
     overflow: hidden;
     background: #151522;
@@ -874,6 +897,7 @@
       width: 100%;
       height: 100%;
       object-fit: cover;
+      display: block;
     }
 
     .new-alert-badge {
@@ -919,14 +943,22 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    gap: 4px;
   }
 
   .details-left {
     flex: 1;
     min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
+    overflow: hidden;
   }
 
   .video-title {
@@ -938,7 +970,7 @@
     max-width: 100%;
     min-width: 0;
     white-space: normal;
-    word-break: normal;
+    word-break: break-all;
     overflow-wrap: anywhere;
     word-wrap: break-word;
     display: -webkit-box;
@@ -948,16 +980,87 @@
     text-overflow: ellipsis;
   }
 
+  .video-badges-row {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    margin-top: 2px;
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
 
-  .srt-indicator-badge {
-    align-self: flex-start;
-    background: rgba(74, 222, 128, 0.15);
-    color: #4ade80;
-    border: 1px solid rgba(74, 222, 128, 0.2);
-    font-size: 8px;
-    font-weight: 700;
-    padding: 1px 3px;
-    border-radius: 2px;
+    .tag-badge {
+      font-size: 8.5px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 2px;
+      line-height: 1.2;
+      letter-spacing: 0.1px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .srt-badge {
+      background: #10b981;
+      color: #ffffff;
+    }
+
+    .res-badge {
+      background: rgba(var(--primary-accent-rgb, 124, 58, 237), 0.2);
+      color: var(--primary-accent, #a78bfa);
+
+      .theme-light & {
+        background: #ede9fe;
+        color: #7c3aed;
+      }
+    }
+
+    .fps-badge {
+      background: rgba(var(--primary-accent-rgb, 124, 58, 237), 0.2);
+      color: var(--primary-accent, #a78bfa);
+
+      .theme-light & {
+        background: #ede9fe;
+        color: #7c3aed;
+      }
+    }
+
+    .fmt-badge {
+      background: rgba(255, 255, 255, 0.08);
+      color: #94a3b8;
+      font-weight: 600;
+
+      .theme-light & {
+        background: #f1f5f9;
+        color: #475569;
+      }
+    }
+
+    .path-badge {
+      background: rgba(255, 255, 255, 0.06);
+      color: #94a3b8;
+      max-width: 70px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+
+      .theme-light & {
+        background: #f1f5f9;
+        color: #64748b;
+      }
+    }
+  }
+
+  .video-size-text {
+    font-size: 11px;
+    color: var(--text-secondary, #94a3b8);
+    margin-top: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .options-trigger-btn {
@@ -967,10 +1070,11 @@
     font-size: 16px;
     cursor: pointer;
     padding: 0;
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-    min-height: 32px;
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    min-height: 24px;
+    flex-shrink: 0;
     display: grid;
     place-items: center;
     border-radius: 0 !important;
@@ -1940,4 +2044,3 @@
     transform: scale(1) translateY(0);
   }
 }
-

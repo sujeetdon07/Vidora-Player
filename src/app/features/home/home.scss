@@ -24,6 +24,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: calc(44px + max(15px, env(safe-area-inset-top, 0px)) + 14px);
   padding: max(15px, env(safe-area-inset-top, 0px)) 16px 14px;
   background: var(--bg-header, var(--primary-accent-gradient)) !important;
   position: sticky;
@@ -226,7 +227,7 @@
 .content-panel {
   flex: 1;
   min-height: 0;
-  padding: 9px 16px calc(76px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px)));
+  padding: 10px 16px calc(16px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px))) 16px;
   display: flex;
   flex-direction: column;
   background: var(--bg-dark, #f8f9fe);
@@ -238,6 +239,10 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   box-sizing: border-box;
+
+  .in-selection-mode & {
+    padding-bottom: calc(76px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px))) !important;
+  }
 }
 
 .home-ad-container {
@@ -273,7 +278,7 @@
 
   &.grid-mode {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
     width: 100%;
     max-width: 100%;
@@ -1093,8 +1098,9 @@
 
           .card-thumb-wrap {
             position: relative;
-            width: 68px;
-            height: 48px;
+            width: 100px;
+            height: 56px;
+            aspect-ratio: 16 / 9;
             border-radius: 8px;
             overflow: hidden;
             background: #0f172a;
@@ -1429,8 +1435,9 @@
 
       .thumb-box {
         position: relative;
-        width: 72px;
-        height: 50px;
+        width: 100px;
+        height: 56px;
+        aspect-ratio: 16 / 9;
         border-radius: 8px;
         overflow: hidden;
         background: #000;
@@ -3068,7 +3075,8 @@
 
 .result-thumb-box {
   position: relative;
-  width: 90px;
+  width: 108px;
+  height: 60px;
   aspect-ratio: 16 / 9;
   border-radius: 10px;
   overflow: hidden;
@@ -4752,17 +4760,21 @@
   padding: 2px 0 4px;
 
   .about-app-logo {
-    width: 64px;
-    height: 64px;
+    width: 68px;
+    height: 68px;
     border-radius: 20px;
-    background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.06);
     display: grid;
     place-items: center;
-    box-shadow: 0 8px 24px rgba(37, 99, 235, 0.35);
+    box-shadow: 0 8px 24px rgba(75, 71, 147, 0.22);
     margin-bottom: 12px;
+    overflow: hidden;
 
-    svg {
-      margin-left: 3px;
+    .about-logo-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
     }
   }
 
@@ -7905,4 +7917,3 @@
     }
   }
 }
-

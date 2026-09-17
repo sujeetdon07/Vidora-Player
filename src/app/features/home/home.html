@@ -1,4 +1,4 @@
-<div class="home-page" [class.theme-light]="isLight()" [class.theme-dark]="!isLight()">
+<div class="home-page" [class.theme-light]="isLight()" [class.theme-dark]="!isLight()" [class.in-selection-mode]="folderSelectionMode()">
   
   <!-- ===================================================== -->
   <!-- HEADER                                                -->
@@ -27,7 +27,7 @@
   } @else {
     <header class="home-header">
       <div class="header-brand-title">
-        <h1>{{ t('header.title', 'Vidora Player') }}</h1>
+        <h1>{{ t('header.title', 'VidoVista') }}</h1>
       </div>
 
       <div class="header-actions">
@@ -657,7 +657,7 @@
                   @case ('help') { Help & Support Guide }
                   @case ('faq') { FAQ }
                   @case ('report') { Report a Problem }
-                  @case ('about') { About Vidora Player }
+                  @case ('about') { About VidoVista }
                   @case ('licenses') { Open Source Licenses }
                   @case ('terms') { Terms of Service }
                   @case ('privacy-policy') { Privacy Policy }
@@ -933,14 +933,14 @@
                 </div>
               </div>
 
-              <!-- Rate Vidora Player -->
+              <!-- Rate VidoVista -->
               <div class="setting-card-item" (click)="openSettingModal('rate')">
                 <div class="card-left">
                   <div class="card-icon-wrap">
                     <vidora-icon name="star"></vidora-icon>
                   </div>
                   <div class="card-text">
-                    <span class="card-title">{{ t('settings.rate', 'Rate Vidora Player') }}</span>
+                    <span class="card-title">{{ t('settings.rate', 'Rate VidoVista') }}</span>
                     <span class="card-subtitle">{{ t('settings.rateDesc', 'Leave a 5-star review on Google Play') }}</span>
                   </div>
                 </div>
@@ -949,14 +949,14 @@
                 </div>
               </div>
 
-              <!-- Share Vidora Player -->
+              <!-- Share VidoVista -->
               <div class="setting-card-item" (click)="openSettingModal('share')">
                 <div class="card-left">
                   <div class="card-icon-wrap">
                     <vidora-icon name="share"></vidora-icon>
                   </div>
                   <div class="card-text">
-                    <span class="card-title">{{ t('settings.share', 'Share Vidora Player') }}</span>
+                    <span class="card-title">{{ t('settings.share', 'Share VidoVista') }}</span>
                     <span class="card-subtitle">{{ t('settings.shareDesc', 'Share with friends via WhatsApp or Telegram') }}</span>
                   </div>
                 </div>
@@ -970,15 +970,15 @@
             <div class="settings-group">
               <div class="group-title">{{ t('settings.support', 'ABOUT & LEGAL') }}</div>
 
-              <!-- About Vidora Player -->
+              <!-- About VidoVista -->
               <div class="setting-card-item" (click)="openSettingModal('about')">
                 <div class="card-left">
                   <div class="card-icon-wrap">
                     <vidora-icon name="info"></vidora-icon>
                   </div>
                   <div class="card-text">
-                    <span class="card-title">{{ t('settings.about', 'About Vidora Player') }}</span>
-                    <span class="card-subtitle">Version 1.0.9 (Build 1009-PROD) • Media3</span>
+                    <span class="card-title">{{ t('settings.about', 'About VidoVista') }}</span>
+                    <span class="card-subtitle">Version {{ appInfoService.version() }} (Build {{ appInfoService.buildNumber() }}-PROD) • Media3</span>
                   </div>
                 </div>
                 <div class="card-right">
@@ -1248,12 +1248,10 @@
               <div class="subpage-container">
                 <div class="about-hero-section" style="padding-top: 10px;">
                   <div class="about-app-logo">
-                    <svg viewBox="0 0 24 24" width="28" height="28" fill="#ffffff">
-                      <path d="M8 5v14l11-7z"/>
-                    </svg>
+                    <img src="assets/icon.png" alt="VidoVista" class="about-logo-img">
                   </div>
-                  <h2 class="about-app-name">Vidora Player</h2>
-                  <div class="about-version-badge">Version 1.0.9 (Build 1009-PROD)</div>
+                  <h2 class="about-app-name">{{ appInfoService.appName() }}</h2>
+                  <div class="about-version-badge">Version {{ appInfoService.version() }} (Build {{ appInfoService.buildNumber() }}-PROD)</div>
                   <p class="about-app-lead">
                     Engineered with AndroidX Media3 ExoPlayer core &amp; high-performance hardware decoding pipelines for crystal clear 4K &amp; 8K media.
                   </p>
@@ -1287,15 +1285,15 @@
                   <div class="arch-specs-card">
                     <div class="arch-spec-row">
                       <span class="spec-label">Application</span>
-                      <span class="spec-value">Vidora Player</span>
+                      <span class="spec-value">{{ appInfoService.appName() }}</span>
                     </div>
                     <div class="arch-spec-row">
                       <span class="spec-label">Package ID</span>
-                      <span class="spec-value spec-mono">com.vidora.player</span>
+                      <span class="spec-value spec-mono">{{ appInfoService.packageName() }}</span>
                     </div>
                     <div class="arch-spec-row">
                       <span class="spec-label">Version</span>
-                      <span class="spec-value spec-bold">v1.0.9 (Build 1009)</span>
+                      <span class="spec-value spec-bold">v{{ appInfoService.version() }} (Build {{ appInfoService.buildNumber() }})</span>
                     </div>
                     <div class="arch-spec-row">
                       <span class="spec-label">Media Engine</span>
@@ -1303,7 +1301,7 @@
                     </div>
                     <div class="arch-spec-row">
                       <span class="spec-label">Runtime Bridge</span>
-                      <span class="spec-value">Capacitor 8.1.1</span>
+                      <span class="spec-value">Capacitor 8.5.0</span>
                     </div>
                     <div class="arch-spec-row">
                       <span class="spec-label">Framework</span>
@@ -1326,7 +1324,7 @@
             @if (activeSettingModal() === 'licenses') {
               <div class="subpage-container licenses-subpage">
                 <div class="settings-group">
-                  <div class="group-title">LIBRARIES AND FRAMEWORKS POWERING VIDORA PLAYER</div>
+                  <div class="group-title">LIBRARIES AND FRAMEWORKS POWERING VIDOVISTA</div>
 
                   <!-- Search Bar -->
                   <div class="licenses-search-wrapper">
@@ -1378,32 +1376,32 @@
                     <div class="terms-section">
                       <h4 class="terms-heading">1. Acceptance of Terms</h4>
                       <p class="terms-text">
-                        By downloading, installing, accessing, or using Vidora Player ("the Application"), you agree to be legally bound by these Terms of Use. If you do not agree to these terms, do not install, copy, or use the Application, and delete it from your device immediately.
+                        By downloading, installing, accessing, or using VidoVista ("the Application"), you agree to be legally bound by these Terms of Use. If you do not agree to these terms, do not install, copy, or use the Application, and delete it from your device immediately.
                       </p>
                     </div>
 
                     <div class="terms-section">
                       <h4 class="terms-heading">2. Permitted Use &amp; License Grant</h4>
                       <p class="terms-text">
-                        Vidora Player grants you a personal, non-exclusive, non-transferable, revocable, and limited license to install and use the Application on compatible Android devices solely for your personal, non-commercial local media playback and file management in compliance with these Terms.
+                        VidoVista grants you a personal, non-exclusive, non-transferable, revocable, and limited license to install and use the Application on compatible Android devices solely for your personal, non-commercial local media playback and file management in compliance with these Terms.
                       </p>
                     </div>
 
                     <div class="terms-section">
                       <h4 class="terms-heading">3. User Responsibilities &amp; Content Ownership</h4>
                       <p class="terms-text">
-                        Vidora Player is a standalone local media player and utility. The Application does not supply, host, stream, license, or sell any audio, video, or subtitle content. You are solely responsible for all media files accessed, played, stored, managed, or shared using the Application, and you represent that you possess all necessary copyrights, licenses, or legal authorization to possess and play such media. You agree not to use the Application for any unlawful purpose or in violation of intellectual property laws.
+                        VidoVista is a standalone local media player and utility. The Application does not supply, host, stream, license, or sell any audio, video, or subtitle content. You are solely responsible for all media files accessed, played, stored, managed, or shared using the Application, and you represent that you possess all necessary copyrights, licenses, or legal authorization to possess and play such media. You agree not to use the Application for any unlawful purpose or in violation of intellectual property laws.
                       </p>
                     </div>
 
                     <div class="terms-section">
                       <h4 class="terms-heading">4. File Operations, Recycle Bin &amp; Secure Video Vault</h4>
                       <p class="terms-text">
-                        Vidora Player provides device storage operations, including file deletion, safe 30-day Recycle Bin staging (.vidora_trash), file restoration, file renaming, and moving media into the Secure Video Vault (.vidora_vault). You acknowledge that:
+                        VidoVista provides device storage operations, including file deletion, safe 30-day Recycle Bin staging (.vidora_trash), file restoration, file renaming, and moving media into the Secure Video Vault (.vidora_vault). You acknowledge that:
                         <br><br>
                         • You are solely responsible for managing your media files, maintaining backups of critical data, and safeguarding your Vault PIN.
                         <br>
-                        • If you forget your Vault PIN or lose access, recovery depends on local security verification. Vidora Player cannot remotely reset Vault credentials or recover permanently deleted files.
+                        • If you forget your Vault PIN or lose access, recovery depends on local security verification. VidoVista cannot remotely reset Vault credentials or recover permanently deleted files.
                         <br>
                         • Developers assume no liability for accidental deletions, storage hardware failures, or data loss caused by third-party cleaner utilities or operating system updates.
                       </p>
@@ -1412,35 +1410,35 @@
                     <div class="terms-section">
                       <h4 class="terms-heading">5. Hardware Decoders &amp; Playback Compatibility</h4>
                       <p class="terms-text">
-                        Vidora Player utilizes the AndroidX Media3 ExoPlayer engine alongside your device's native hardware and software codecs. While the Application is engineered for broad format compatibility (including MP4, MKV, WebM, AVI, TS, HEVC, AV1, VP9), playback smoothness, 4K/8K resolution rendering, multi-track audio switching, and hardware acceleration (HW/HW+) depend on the physical hardware capabilities, chipsets, and manufacturer firmware of your specific device. Playback of non-standard, DRM-encrypted, or corrupted media streams is not guaranteed.
+                        VidoVista utilizes the AndroidX Media3 ExoPlayer engine alongside your device's native hardware and software codecs. While the Application is engineered for broad format compatibility (including MP4, MKV, WebM, AVI, TS, HEVC, AV1, VP9), playback smoothness, 4K/8K resolution rendering, multi-track audio switching, and hardware acceleration (HW/HW+) depend on the physical hardware capabilities, chipsets, and manufacturer firmware of your specific device. Playback of non-standard, DRM-encrypted, or corrupted media streams is not guaranteed.
                       </p>
                     </div>
 
                     <div class="terms-section">
                       <h4 class="terms-heading">6. Third-Party Services &amp; Advertisements</h4>
                       <p class="terms-text">
-                        The Application may display third-party advertisements served via Google AdMob. Any interactions, purchases, or engagements with advertisers are strictly between you and the respective third party. Vidora Player does not endorse, warrant, or assume liability for third-party products, services, or content.
+                        The Application may display third-party advertisements served via Google AdMob. Any interactions, purchases, or engagements with advertisers are strictly between you and the respective third party. VidoVista does not endorse, warrant, or assume liability for third-party products, services, or content.
                       </p>
                     </div>
 
                     <div class="terms-section">
                       <h4 class="terms-heading">7. Disclaimer of Warranties</h4>
                       <p class="terms-text">
-                        Vidora Player is provided on an "AS IS" and "AS AVAILABLE" basis, without warranties of any kind, whether express, implied, or statutory. To the maximum extent permitted by applicable law, the developers expressly disclaim all warranties, including but not limited to implied warranties of merchantability, fitness for a particular purpose, uninterrupted operation, error-free performance, and non-infringement.
+                        VidoVista is provided on an "AS IS" and "AS AVAILABLE" basis, without warranties of any kind, whether express, implied, or statutory. To the maximum extent permitted by applicable law, the developers expressly disclaim all warranties, including but not limited to implied warranties of merchantability, fitness for a particular purpose, uninterrupted operation, error-free performance, and non-infringement.
                       </p>
                     </div>
 
                     <div class="terms-section">
                       <h4 class="terms-heading">8. Limitation of Liability</h4>
                       <p class="terms-text">
-                        To the fullest extent permitted by law, in no event shall the developers, contributors, or distributors of Vidora Player be liable for any direct, indirect, incidental, special, consequential, or punitive damages—including data loss, storage corruption, device malfunction, or loss of profits—arising out of or related to your use of or inability to use the Application.
+                        To the fullest extent permitted by law, in no event shall the developers, contributors, or distributors of VidoVista be liable for any direct, indirect, incidental, special, consequential, or punitive damages—including data loss, storage corruption, device malfunction, or loss of profits—arising out of or related to your use of or inability to use the Application.
                       </p>
                     </div>
 
                     <div class="terms-section">
                       <h4 class="terms-heading">9. Updates &amp; Amendments to Terms</h4>
                       <p class="terms-text">
-                        We reserve the right to modify or update these Terms of Use at any time. Updated terms will be posted within the Application with a revised effective date. Your continued use of Vidora Player following any amendments constitutes your binding acceptance of the updated Terms.
+                        We reserve the right to modify or update these Terms of Use at any time. Updated terms will be posted within the Application with a revised effective date. Your continued use of VidoVista following any amendments constitutes your binding acceptance of the updated Terms.
                       </p>
                     </div>
                   </div>
@@ -1457,14 +1455,14 @@
                     <div class="privacy-policy-section">
                       <h4 class="privacy-policy-heading">1. Local Media &amp; Offline Privacy</h4>
                       <p class="privacy-policy-text">
-                        Vidora Player is built with a strict privacy-first foundation. The application operates primarily as a local media player. All video playback, audio processing, thumbnail caching, and subtitle parsing take place directly on your device. We do not upload, copy, index, or stream your personal media files to any remote server or cloud infrastructure.
+                        VidoVista is built with a strict privacy-first foundation. The application operates primarily as a local media player. All video playback, audio processing, thumbnail caching, and subtitle parsing take place directly on your device. We do not upload, copy, index, or stream your personal media files to any remote server or cloud infrastructure.
                       </p>
                     </div>
 
                     <div class="privacy-policy-section">
                       <h4 class="privacy-policy-heading">2. Storage &amp; Media Permissions</h4>
                       <p class="privacy-policy-text">
-                        To discover and play media files stored on your device, Vidora Player requests system permissions appropriate for your Android OS version:
+                        To discover and play media files stored on your device, VidoVista requests system permissions appropriate for your Android OS version:
                         <br><br>
                         • <strong>READ_MEDIA_VIDEO (Android 13+ / API 33+)</strong>: Grants access to query video files and metadata from Android's MediaStore.
                         <br>
@@ -1486,14 +1484,14 @@
                     <div class="privacy-policy-section">
                       <h4 class="privacy-policy-heading">4. Secure Video Vault &amp; Biometrics</h4>
                       <p class="privacy-policy-text">
-                        When you move media into the Secure Video Vault, the files are isolated in a hidden, protected storage directory (.vidora_vault) so they cannot be scanned by external gallery or media apps. Biometric authentication (fingerprint recognition) utilizes Android's native BiometricPrompt security framework. Vidora Player never accesses, collects, or stores raw biometric data; authentication status is verified entirely by the Android operating system.
+                        When you move media into the Secure Video Vault, the files are isolated in a hidden, protected storage directory (.vidora_vault) so they cannot be scanned by external gallery or media apps. Biometric authentication (fingerprint recognition) utilizes Android's native BiometricPrompt security framework. VidoVista never accesses, collects, or stores raw biometric data; authentication status is verified entirely by the Android operating system.
                       </p>
                     </div>
 
                     <div class="privacy-policy-section">
                       <h4 class="privacy-policy-heading">5. Third-Party Advertising (Google AdMob)</h4>
                       <p class="privacy-policy-text">
-                        Vidora Player integrates Google AdMob SDK to display advertisements and support ongoing application development. AdMob may automatically collect and process certain non-personal device information, including:
+                        VidoVista integrates Google AdMob SDK to display advertisements and support ongoing application development. AdMob may automatically collect and process certain non-personal device information, including:
                         <br><br>
                         • Device identifiers (e.g., Android Advertising ID)
                         <br>
@@ -1515,14 +1513,14 @@
                     <div class="privacy-policy-section">
                       <h4 class="privacy-policy-heading">7. Safe Recycle Bin &amp; Data Retention</h4>
                       <p class="privacy-policy-text">
-                        When you delete a video, Vidora Player moves it to the local Recycle Bin (.vidora_trash) with a 30-day temporary retention window to prevent accidental data loss. Files in the Recycle Bin remain solely on your device until restored or permanently deleted by you. Vidora Player does not maintain remote copies or cloud backups.
+                        When you delete a video, VidoVista moves it to the local Recycle Bin (.vidora_trash) with a 30-day temporary retention window to prevent accidental data loss. Files in the Recycle Bin remain solely on your device until restored or permanently deleted by you. VidoVista does not maintain remote copies or cloud backups.
                       </p>
                     </div>
 
                     <div class="privacy-policy-section">
                       <h4 class="privacy-policy-heading">8. Children's Privacy</h4>
                       <p class="privacy-policy-text">
-                        Vidora Player is a general-utility local media player and does not knowingly collect or solicit personal information from children under the age of 13.
+                        VidoVista is a general-utility local media player and does not knowingly collect or solicit personal information from children under the age of 13.
                       </p>
                     </div>
 
@@ -1677,7 +1675,7 @@
                   <svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
                 </div>
                 <p class="assurance-text">
-                  Vidora Player never uploads, sells, or tracks your personal videos or viewing history. Everything remains strictly on your local device. <strong>Read Policy ›</strong>
+                  VidoVista never uploads, sells, or tracks your personal videos or viewing history. Everything remains strictly on your local device. <strong>Read Policy ›</strong>
                 </p>
               </div>
 
@@ -1886,7 +1884,7 @@
           </div>
         }
 
-        <!-- 6. SHARE VIDORA PLAYER MODAL (SCREENSHOT 1) -->
+        <!-- 6. SHARE VIDOVISTA MODAL (SCREENSHOT 1) -->
         @case ('share') {
           <div class="app-dialog-card share-dialog" (click)="$event.stopPropagation()">
             <!-- Header -->
@@ -1895,7 +1893,7 @@
                 <span class="dialog-emoji-icon">🚀</span>
               </div>
               <div class="dialog-header-text">
-                <h3 class="dialog-title">{{ t('modals.shareTitle', 'Share Vidora Player') }}</h3>
+                <h3 class="dialog-title">{{ t('modals.shareTitle', 'Share VidoVista') }}</h3>
                 <p class="dialog-subtitle">Spread the word with friends and family</p>
               </div>
               <button type="button" class="dialog-close-btn dialog-close-btn-themed" (click)="closeSettingModal()" aria-label="Close">
@@ -1915,7 +1913,7 @@
                   </svg>
                 </div>
                 <div class="share-banner-text">
-                  <span class="banner-app-title">Vidora Player Pro</span>
+                  <span class="banner-app-title">VidoVista Pro</span>
                   <span class="banner-app-desc">Ultra-Fast 4K/8K Media3 Local Video Player</span>
                   <span class="banner-app-link">https://vidoraplayer.app/download</span>
                 </div>
@@ -1975,7 +1973,7 @@
             <div class="dialog-body">
               <!-- Field 1: Experience -->
               <div class="feedback-field-group">
-                <label class="feedback-label">How is your experience with Vidora?</label>
+                <label class="feedback-label">How is your experience with VidoVista?</label>
                 <div class="feedback-reactions-row">
                   <button type="button" class="reaction-card-btn" [class.active]="feedbackReaction() === 'love'" (click)="feedbackReaction.set('love')">
                     <span class="reaction-emoji">😍</span>
@@ -2049,7 +2047,7 @@
           </div>
         }
 
-        <!-- 8. RATE VIDORA PLAYER MODAL (SCREENSHOT 3) -->
+        <!-- 8. RATE VIDOVISTA MODAL (SCREENSHOT 3) -->
         @case ('rate') {
           <div class="app-dialog-card rate-dialog" (click)="$event.stopPropagation()">
             <!-- Header -->
@@ -2058,7 +2056,7 @@
                 <span class="dialog-emoji-icon">⭐</span>
               </div>
               <div class="dialog-header-text">
-                <h3 class="dialog-title">{{ t('modals.rateTitle', 'Rate Vidora Player') }}</h3>
+                <h3 class="dialog-title">{{ t('modals.rateTitle', 'Rate VidoVista') }}</h3>
                 <p class="dialog-subtitle">Support future development with your review</p>
               </div>
               <button type="button" class="dialog-close-btn dialog-close-btn-themed" (click)="closeSettingModal()" aria-label="Close">
@@ -2089,7 +2087,7 @@
 
               <!-- Description text -->
               <p class="rate-desc-text">
-                Your 5-star ratings help Vidora Player reach more media enthusiasts and stay ad-free!
+                Your 5-star ratings help VidoVista reach more media enthusiasts and stay ad-free!
               </p>
             </div>
 
@@ -2132,7 +2130,7 @@
               <div class="privacy-policy-section">
                 <h4 class="privacy-policy-heading">1. Local Media &amp; Offline Privacy</h4>
                 <p class="privacy-policy-text">
-                  Vidora Player is built with a strict privacy-first foundation. The application operates primarily as a local media player. All video playback, audio processing, thumbnail caching, and subtitle parsing take place directly on your device. We do not upload, copy, index, or stream your personal media files to any remote server or cloud infrastructure.
+                  VidoVista is built with a strict privacy-first foundation. The application operates primarily as a local media player. All video playback, audio processing, thumbnail caching, and subtitle parsing take place directly on your device. We do not upload, copy, index, or stream your personal media files to any remote server or cloud infrastructure.
                 </p>
               </div>
 
@@ -2140,7 +2138,7 @@
               <div class="privacy-policy-section">
                 <h4 class="privacy-policy-heading">2. Storage &amp; Media Permissions</h4>
                 <p class="privacy-policy-text">
-                  To discover and play media files stored on your device, Vidora Player requests system permissions appropriate for your Android OS version:
+                  To discover and play media files stored on your device, VidoVista requests system permissions appropriate for your Android OS version:
                   <br><br>
                   • <strong>READ_MEDIA_VIDEO (Android 13+ / API 33+)</strong>: Grants access to query video files and metadata from Android's MediaStore.
                   <br>
@@ -2164,7 +2162,7 @@
               <div class="privacy-policy-section">
                 <h4 class="privacy-policy-heading">4. Secure Video Vault &amp; Biometrics</h4>
                 <p class="privacy-policy-text">
-                  When you move media into the Secure Video Vault, the files are isolated in a hidden, protected storage directory (.vidora_vault) so they cannot be scanned by external gallery or media apps. Biometric authentication (fingerprint recognition) utilizes Android's native BiometricPrompt security framework. Vidora Player never accesses, collects, or stores raw biometric data; authentication status is verified entirely by the Android operating system.
+                  When you move media into the Secure Video Vault, the files are isolated in a hidden, protected storage directory (.vidora_vault) so they cannot be scanned by external gallery or media apps. Biometric authentication (fingerprint recognition) utilizes Android's native BiometricPrompt security framework. VidoVista never accesses, collects, or stores raw biometric data; authentication status is verified entirely by the Android operating system.
                 </p>
               </div>
 
@@ -2172,7 +2170,7 @@
               <div class="privacy-policy-section">
                 <h4 class="privacy-policy-heading">5. Third-Party Advertising (Google AdMob)</h4>
                 <p class="privacy-policy-text">
-                  Vidora Player integrates Google AdMob SDK to display advertisements and support ongoing application development. AdMob may automatically collect and process certain non-personal device information, including:
+                  VidoVista integrates Google AdMob SDK to display advertisements and support ongoing application development. AdMob may automatically collect and process certain non-personal device information, including:
                   <br><br>
                   • Device identifiers (e.g., Android Advertising ID)
                   <br>
@@ -2196,7 +2194,7 @@
               <div class="privacy-policy-section">
                 <h4 class="privacy-policy-heading">7. Safe Recycle Bin &amp; Data Retention</h4>
                 <p class="privacy-policy-text">
-                  When you delete a video, Vidora Player moves it to the local Recycle Bin (.vidora_trash) with a 30-day temporary retention window to prevent accidental data loss. Files in the Recycle Bin remain solely on your device until restored or permanently deleted by you. Vidora Player does not maintain remote copies or cloud backups.
+                  When you delete a video, VidoVista moves it to the local Recycle Bin (.vidora_trash) with a 30-day temporary retention window to prevent accidental data loss. Files in the Recycle Bin remain solely on your device until restored or permanently deleted by you. VidoVista does not maintain remote copies or cloud backups.
                 </p>
               </div>
 
@@ -2204,7 +2202,7 @@
               <div class="privacy-policy-section">
                 <h4 class="privacy-policy-heading">8. Children's Privacy</h4>
                 <p class="privacy-policy-text">
-                  Vidora Player is a general-utility local media player and does not knowingly collect or solicit personal information from children under the age of 13.
+                  VidoVista is a general-utility local media player and does not knowingly collect or solicit personal information from children under the age of 13.
                 </p>
               </div>
 
@@ -2374,7 +2372,7 @@
               <div class="terms-section">
                 <h4 class="terms-heading">1. Acceptance of Terms</h4>
                 <p class="terms-text">
-                  By downloading, installing, accessing, or using Vidora Player ("the Application"), you agree to be legally bound by these Terms of Use. If you do not agree to these terms, do not install, copy, or use the Application, and delete it from your device immediately.
+                  By downloading, installing, accessing, or using VidoVista ("the Application"), you agree to be legally bound by these Terms of Use. If you do not agree to these terms, do not install, copy, or use the Application, and delete it from your device immediately.
                 </p>
               </div>
 
@@ -2382,7 +2380,7 @@
               <div class="terms-section">
                 <h4 class="terms-heading">2. Permitted Use &amp; License Grant</h4>
                 <p class="terms-text">
-                  Vidora Player grants you a personal, non-exclusive, non-transferable, revocable, and limited license to install and use the Application on compatible Android devices solely for your personal, non-commercial local media playback and file management in compliance with these Terms.
+                  VidoVista grants you a personal, non-exclusive, non-transferable, revocable, and limited license to install and use the Application on compatible Android devices solely for your personal, non-commercial local media playback and file management in compliance with these Terms.
                 </p>
               </div>
 
@@ -2390,7 +2388,7 @@
               <div class="terms-section">
                 <h4 class="terms-heading">3. User Responsibilities &amp; Content Ownership</h4>
                 <p class="terms-text">
-                  Vidora Player is a standalone local media player and utility. The Application does not supply, host, stream, license, or sell any audio, video, or subtitle content. You are solely responsible for all media files accessed, played, stored, managed, or shared using the Application, and you represent that you possess all necessary copyrights, licenses, or legal authorization to possess and play such media. You agree not to use the Application for any unlawful purpose or in violation of intellectual property laws.
+                  VidoVista is a standalone local media player and utility. The Application does not supply, host, stream, license, or sell any audio, video, or subtitle content. You are solely responsible for all media files accessed, played, stored, managed, or shared using the Application, and you represent that you possess all necessary copyrights, licenses, or legal authorization to possess and play such media. You agree not to use the Application for any unlawful purpose or in violation of intellectual property laws.
                 </p>
               </div>
 
@@ -2398,11 +2396,11 @@
               <div class="terms-section">
                 <h4 class="terms-heading">4. File Operations, Recycle Bin &amp; Secure Video Vault</h4>
                 <p class="terms-text">
-                  Vidora Player provides device storage operations, including file deletion, safe 30-day Recycle Bin staging (.vidora_trash), file restoration, file renaming, and moving media into the Secure Video Vault (.vidora_vault). You acknowledge that:
+                  VidoVista provides device storage operations, including file deletion, safe 30-day Recycle Bin staging (.vidora_trash), file restoration, file renaming, and moving media into the Secure Video Vault (.vidora_vault). You acknowledge that:
                   <br><br>
                   • You are solely responsible for managing your media files, maintaining backups of critical data, and safeguarding your Vault PIN.
                   <br>
-                  • If you forget your Vault PIN or lose access, recovery depends on local security verification. Vidora Player cannot remotely reset Vault credentials or recover permanently deleted files.
+                  • If you forget your Vault PIN or lose access, recovery depends on local security verification. VidoVista cannot remotely reset Vault credentials or recover permanently deleted files.
                   <br>
                   • Developers assume no liability for accidental deletions, storage hardware failures, or data loss caused by third-party cleaner utilities or operating system updates.
                 </p>
@@ -2412,7 +2410,7 @@
               <div class="terms-section">
                 <h4 class="terms-heading">5. Hardware Decoders &amp; Playback Compatibility</h4>
                 <p class="terms-text">
-                  Vidora Player utilizes the AndroidX Media3 ExoPlayer engine alongside your device's native hardware and software codecs. While the Application is engineered for broad format compatibility (including MP4, MKV, WebM, AVI, TS, HEVC, AV1, VP9), playback smoothness, 4K/8K resolution rendering, multi-track audio switching, and hardware acceleration (HW/HW+) depend on the physical hardware capabilities, chipsets, and manufacturer firmware of your specific device. Playback of non-standard, DRM-encrypted, or corrupted media streams is not guaranteed.
+                  VidoVista utilizes the AndroidX Media3 ExoPlayer engine alongside your device's native hardware and software codecs. While the Application is engineered for broad format compatibility (including MP4, MKV, WebM, AVI, TS, HEVC, AV1, VP9), playback smoothness, 4K/8K resolution rendering, multi-track audio switching, and hardware acceleration (HW/HW+) depend on the physical hardware capabilities, chipsets, and manufacturer firmware of your specific device. Playback of non-standard, DRM-encrypted, or corrupted media streams is not guaranteed.
                 </p>
               </div>
 
@@ -2420,7 +2418,7 @@
               <div class="terms-section">
                 <h4 class="terms-heading">6. Third-Party Services &amp; Advertisements</h4>
                 <p class="terms-text">
-                  The Application may display third-party advertisements served via Google AdMob. Any interactions, purchases, or engagements with advertisers are strictly between you and the respective third party. Vidora Player does not endorse, warrant, or assume liability for third-party products, services, or content.
+                  The Application may display third-party advertisements served via Google AdMob. Any interactions, purchases, or engagements with advertisers are strictly between you and the respective third party. VidoVista does not endorse, warrant, or assume liability for third-party products, services, or content.
                 </p>
               </div>
 
@@ -2428,7 +2426,7 @@
               <div class="terms-section">
                 <h4 class="terms-heading">7. Disclaimer of Warranties</h4>
                 <p class="terms-text">
-                  Vidora Player is provided on an "AS IS" and "AS AVAILABLE" basis, without warranties of any kind, whether express, implied, or statutory. To the maximum extent permitted by applicable law, the developers expressly disclaim all warranties, including but not limited to implied warranties of merchantability, fitness for a particular purpose, uninterrupted operation, error-free performance, and non-infringement.
+                  VidoVista is provided on an "AS IS" and "AS AVAILABLE" basis, without warranties of any kind, whether express, implied, or statutory. To the maximum extent permitted by applicable law, the developers expressly disclaim all warranties, including but not limited to implied warranties of merchantability, fitness for a particular purpose, uninterrupted operation, error-free performance, and non-infringement.
                 </p>
               </div>
 
@@ -2436,7 +2434,7 @@
               <div class="terms-section">
                 <h4 class="terms-heading">8. Limitation of Liability</h4>
                 <p class="terms-text">
-                  To the fullest extent permitted by law, in no event shall the developers, contributors, or distributors of Vidora Player be liable for any direct, indirect, incidental, special, consequential, or punitive damages—including data loss, storage corruption, device malfunction, or loss of profits—arising out of or related to your use of or inability to use the Application.
+                  To the fullest extent permitted by law, in no event shall the developers, contributors, or distributors of VidoVista be liable for any direct, indirect, incidental, special, consequential, or punitive damages—including data loss, storage corruption, device malfunction, or loss of profits—arising out of or related to your use of or inability to use the Application.
                 </p>
               </div>
 
@@ -2444,7 +2442,7 @@
               <div class="terms-section">
                 <h4 class="terms-heading">9. Updates &amp; Amendments to Terms</h4>
                 <p class="terms-text">
-                  We reserve the right to modify or update these Terms of Use at any time. Updated terms will be posted within the Application with a revised effective date. Your continued use of Vidora Player following any amendments constitutes your binding acceptance of the updated Terms.
+                  We reserve the right to modify or update these Terms of Use at any time. Updated terms will be posted within the Application with a revised effective date. Your continued use of VidoVista following any amendments constitutes your binding acceptance of the updated Terms.
                 </p>
               </div>
             </div>
@@ -2456,7 +2454,7 @@
           </div>
         }
 
-        <!-- 12. ABOUT VIDORA PLAYER MODAL (SCREENSHOT SPEC) -->
+        <!-- 12. ABOUT VIDOVISTA MODAL (SCREENSHOT SPEC) -->
         @case ('about') {
           <div class="app-dialog-card about-vidora-dialog" (click)="$event.stopPropagation()">
             <!-- Header -->
@@ -2465,7 +2463,7 @@
                 <span class="dialog-emoji-icon">🎬</span>
               </div>
               <div class="dialog-header-text">
-                <h3 class="dialog-title">{{ t('modals.aboutTitle', 'About Vidora Player') }}</h3>
+                <h3 class="dialog-title">{{ t('modals.aboutTitle', 'About VidoVista') }}</h3>
                 <p class="dialog-subtitle">Premium Hardware-Accelerated Video<br>Player</p>
               </div>
               <button type="button" class="dialog-close-btn dialog-close-btn-themed" (click)="closeSettingModal()" aria-label="Close">
@@ -2480,12 +2478,10 @@
               <!-- App Hero Header -->
               <div class="about-hero-section">
                 <div class="about-app-logo">
-                  <svg viewBox="0 0 24 24" width="28" height="28" fill="#ffffff">
-                    <path d="M8 5v14l11-7z"/>
-                  </svg>
+                  <img src="assets/icon.png" alt="VidoVista" class="about-logo-img">
                 </div>
-                <h2 class="about-app-name">Vidora Player</h2>
-                <div class="about-version-badge">Version 1.0.0 (Build 1011)</div>
+                <h2 class="about-app-name">{{ appInfoService.appName() }}</h2>
+                <div class="about-version-badge">Version {{ appInfoService.version() }} (Build {{ appInfoService.buildNumber() }}-PROD)</div>
                 <p class="about-app-lead">
                   Engineered with AndroidX Media3 ExoPlayer core &amp; high-performance hardware decoding pipelines for crystal clear 4K &amp; 8K media.
                 </p>
@@ -2528,15 +2524,15 @@
                 <div class="arch-specs-card">
                   <div class="arch-spec-row">
                     <span class="spec-label">Application</span>
-                    <span class="spec-value">Vidora Player</span>
+                    <span class="spec-value">{{ appInfoService.appName() }}</span>
                   </div>
                   <div class="arch-spec-row">
                     <span class="spec-label">Package ID</span>
-                    <span class="spec-value spec-mono">com.vidora.player</span>
+                    <span class="spec-value spec-mono">{{ appInfoService.packageName() }}</span>
                   </div>
                   <div class="arch-spec-row">
                     <span class="spec-label">Version</span>
-                    <span class="spec-value spec-bold">v1.0.0 (Build 1011)</span>
+                    <span class="spec-value spec-bold">v{{ appInfoService.version() }} (Build {{ appInfoService.buildNumber() }})</span>
                   </div>
                   <div class="arch-spec-row">
                     <span class="spec-label">Media Engine</span>
@@ -2584,7 +2580,7 @@
               </div>
               <div class="dialog-header-text">
                 <h3 class="dialog-title">Open Source Licenses</h3>
-                <p class="dialog-subtitle">Libraries and frameworks powering<br>Vidora Player</p>
+                <p class="dialog-subtitle">Libraries and frameworks powering<br>VidoVista</p>
               </div>
               <button type="button" class="dialog-close-btn dialog-close-btn-themed" (click)="closeSettingModal()" aria-label="Close">
                 ✕
@@ -3486,7 +3482,7 @@
 
           <h3 class="system-confirm-title dialog-headline">
             @if (folderDeleteMode() === 'recycle') {
-              Allow Vidora Player to move {{ selectedFolderCount() }} folder{{ selectedFolderCount() > 1 ? 's' : '' }} to Recycle Bin?
+              Allow VidoVista to move {{ selectedFolderCount() }} folder{{ selectedFolderCount() > 1 ? 's' : '' }} to Recycle Bin?
             } @else {
               Permanently delete {{ selectedFolderVideosCount() }} video{{ selectedFolderVideosCount() > 1 ? 's' : '' }} from device?
             }

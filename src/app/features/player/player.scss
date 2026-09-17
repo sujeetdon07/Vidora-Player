@@ -42,6 +42,28 @@
 }
 
 /* ========================================================= */
+/* LANDSCAPE PRESENTATION                                     */
+/* Manual Portrait <-> Landscape player rotation.            */
+/*                                                            */
+/* Geometry (mathematically proven from CSS transform matrix):*/
+/*   Screen: W x H (portrait).                               */
+/*   Element set to H x W, centred at (W/2, H/2),           */
+/*   rotated 90deg CW. Visual bounding box = W x H exactly. */
+/*   Native PlayerView positioned identically by Java.       */
+/* ========================================================= */
+.player-page.landscape-presentation {
+  position: fixed !important;
+  width: 100dvh !important;
+  height: 100dvw !important;
+  top: calc((100dvh - 100dvw) / 2) !important;
+  left: calc((100dvw - 100dvh) / 2) !important;
+  transform: rotate(90deg) !important;
+  transform-origin: center !important;
+  overflow: hidden;
+}
+
+
+/* ========================================================= */
 /* OVERLAYS (BRIGHTNESS & NIGHT MODE)                        */
 /* ========================================================= */
 .brightness-overlay {
@@ -5786,10 +5808,10 @@
 }
 
 /* ========================================================= */
-/* PAUSE BANNER AD OVERLAY (EXACT USER REQUIREMENT 4)        */
-/* Center ad banner when paused with explicit close (X)      */
+/* PAUSE BANNER AD OVERLAY (EXACT USER REQUIREMENT)          */
+/* Center Banner Ad with Explicit Close Button (Screenshot)  */
 /* ========================================================= */
-.player-pause-ad-overlay {
+.player-pause-banner-overlay {
   position: absolute;
   top: 0;
   left: 0;
@@ -5804,28 +5826,29 @@
   box-sizing: border-box;
 }
 
-.player-pause-ad-card {
+.player-pause-banner-box {
   pointer-events: auto;
-  width: 100%;
-  max-width: 360px;
-  background: rgba(18, 20, 32, 0.95);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 16px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
-  overflow: hidden;
+  width: 320px;
+  max-width: 95vw;
   display: flex;
   flex-direction: column;
-  animation: pauseAdIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  align-items: center;
+  animation: pauseAdIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 
-  .pause-ad-header {
+  .pause-banner-top-bar {
+    width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 12px;
-    background: rgba(255, 255, 255, 0.04);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 5px 10px;
+    margin-bottom: 4px;
+    background: rgba(15, 17, 26, 0.92);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    box-sizing: border-box;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 
     .ad-badge-wrap {
       display: flex;
@@ -5835,51 +5858,128 @@
       .ad-badge-tag {
         background: #f59e0b;
         color: #0f172a;
-        font-size: 10px;
+        font-size: 9.5px;
         font-weight: 800;
-        padding: 1px 5px;
+        padding: 1.5px 5px;
         border-radius: 3px;
         letter-spacing: 0.5px;
+        line-height: 1;
       }
 
       .ad-sponsored-text {
         font-size: 11px;
-        color: rgba(255, 255, 255, 0.6);
-        font-weight: 500;
+        color: rgba(255, 255, 255, 0.75);
+        font-weight: 600;
       }
     }
 
-    .close-pause-ad-btn {
-      background: rgba(255, 255, 255, 0.1);
-      border: none;
+    .close-pause-banner-btn {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       color: #ffffff;
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      display: grid;
-      place-items: center;
+      padding: 3px 10px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
       cursor: pointer;
-      transition: background 0.15s, transform 0.15s;
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1;
+      transition: background 0.15s, transform 0.12s, border-color 0.15s;
 
       vidora-icon {
-        font-size: 16px;
+        font-size: 14px;
+      }
+
+      .close-text {
+        font-size: 11px;
       }
 
       &:hover,
       &:active {
-        background: rgba(255, 255, 255, 0.25);
-        transform: scale(1.08);
+        background: rgba(239, 68, 68, 0.85);
+        border-color: rgba(239, 68, 68, 0.95);
+        transform: scale(1.04);
       }
     }
   }
 
-  .pause-ad-content {
-    width: 100%;
-    padding: 4px;
+  .pause-banner-frame {
+    width: 320px;
+    height: 50px;
+    max-width: 100%;
+    min-height: 50px;
     box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    overflow: hidden;
 
-    app-native-ad-card {
-      margin: 0;
+    .web-banner-inner {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(135deg, #1e1e30 0%, #131320 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      box-sizing: border-box;
+
+      .web-banner-brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+
+        .banner-icon-box {
+          width: 32px;
+          height: 32px;
+          border-radius: 8px;
+          background: var(--primary-accent, #7c3aed);
+          color: #ffffff;
+          display: grid;
+          place-items: center;
+          font-size: 16px;
+        }
+
+        .banner-meta {
+          display: flex;
+          flex-direction: column;
+
+          .banner-title {
+            font-size: 12px;
+            font-weight: 700;
+            color: #ffffff;
+            line-height: 1.2;
+          }
+
+          .banner-desc {
+            font-size: 10px;
+            color: rgba(255, 255, 255, 0.65);
+          }
+        }
+      }
+
+      .banner-install-btn {
+        background: #f59e0b;
+        border: none;
+        color: #0f172a;
+        font-weight: 800;
+        font-size: 11px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        cursor: pointer;
+        letter-spacing: 0.3px;
+        transition: filter 0.15s, transform 0.12s;
+
+        &:active {
+          transform: scale(0.96);
+          filter: brightness(0.9);
+        }
+      }
     }
   }
 }
@@ -5887,7 +5987,7 @@
 @keyframes pauseAdIn {
   from {
     opacity: 0;
-    transform: scale(0.92) translateY(8px);
+    transform: scale(0.95) translateY(6px);
   }
   to {
     opacity: 1;

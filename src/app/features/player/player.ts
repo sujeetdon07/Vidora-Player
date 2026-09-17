@@ -32,7 +32,6 @@ import { ThemeService } from '../../core/services/theme';
 import { Share } from '@capacitor/share';
 import { TranslationService } from '../../core/services/translation';
 import { VidoraIconComponent } from '../../shared/components/vidora-icon';
-import { NativeAdCardComponent } from '../../shared/components/native-ad-card/native-ad-card.component';
 import { AdMobService } from '../../core/services/admob';
 
 const CONTROLLER_AUTO_HIDE_MS = 2000;
@@ -68,7 +67,7 @@ export interface PlayerHudMessage {
 @Component({
   selector: 'app-player',
   standalone: true,
-  imports: [CommonModule, FormsModule, VidoraIconComponent, NativeAdCardComponent],
+  imports: [CommonModule, FormsModule, VidoraIconComponent],
   templateUrl: './player.html',
   styleUrl: './player.scss',
 })
@@ -78,6 +77,7 @@ export class Player implements AfterViewInit, OnDestroy {
   readonly playerService = inject(PlayerService);
   private readonly videoState = inject(VideoStateService);
   private readonly libraryService = inject(LibraryService);
+  readonly isNativePlatform = signal(Capacitor.isNativePlatform());
   private readonly navService = inject(NavigationService);
   private readonly zone = inject(NgZone);
   private readonly settingsService = inject(SettingsService);
@@ -132,40 +132,30 @@ export class Player implements AfterViewInit, OnDestroy {
   readonly playbackSpeed = signal(1.0);
   readonly screenMode = signal<'fit' | 'fill' | 'crop' | '100' | 'stretch' | '16:9' | '4:3' | 'original'>('fit');
   readonly brightnessLevel = signal(1.0); // 0.1 min to 1.0 max
-  readonly orientationMode = signal<'auto' | 'portrait' | 'landscape'>('auto');
-  readonly rotationAngle = signal(0);
+  // Presentation orientation: false = portrait, true = landscape (90° CW)
+  readonly isLandscapePresentation = signal(false);
   readonly zoomScale = signal(1.0);
   readonly videoScaling = signal<'fit' | 'center' | 'crop' | 'zoom' | 'stretch'>('fit');
-  readonly currentOrientation = signal<'auto' | 'portrait' | 'landscape' | 'sensor' | 'locked_portrait' | 'locked_landscape'>('auto');
-  readonly isOrientationLocked = signal(false);
-  private lastHeldOrientation: 'portrait' | 'landscape' | null = null;
 
-  private readonly deviceOrientationHandler = (event: DeviceOrientationEvent): void => {
-    if (this.isOrientationLocked()) return;
-    const beta = event.beta;
-    const gamma = event.gamma;
-    if (beta === null || gamma === null) return;
+  // ── Coordinate helpers ────────────────────────────────────────────────────
+  //
+  // When isLandscapePresentation=true the .player-page element is CSS-rotated
+  // 90° CW.  Pointer events still arrive in viewport space.  These helpers
+  // convert viewport coords to the player’s logical (element) coordinate space.
+  //
+  // Derivation (proven from transform matrix):
+  //   Forward:  element(ex, ey) → viewport(ey, H − ex)
+  //   Inverse:  viewport(vx, vy) → element(H − vy, vx)
+  //   where H = window.innerHeight (portrait screen height = logical player width)
+  private toLogicalCoord(clientX: number, clientY: number): { x: number; y: number } {
+    if (!this.isLandscapePresentation()) return { x: clientX, y: clientY };
+    const H = window.innerHeight;
+    return { x: H - clientY, y: clientX };
+  }
 
-    const isHeldLandscape = Math.abs(gamma) > 42;
-    const isHeldPortrait = Math.abs(beta) > 38 && Math.abs(gamma) < 28;
-
-    if (isHeldLandscape || isHeldPortrait) {
-      const currentHeld = isHeldLandscape ? 'landscape' : 'portrait';
-      if (this.lastHeldOrientation !== null && this.lastHeldOrientation !== currentHeld) {
-        // Physical rotation detected: restore auto orientation to follow device rotation
-        void this.playerService.setOrientation('auto');
-      }
-      this.lastHeldOrientation = currentHeld;
-    }
-  };
-
-  @HostListener('window:resize')
-  @HostListener('window:orientationchange')
-  onScreenOrientationChange(): void {
-    if (typeof window !== 'undefined') {
-      const isLandscape = window.innerWidth >= window.innerHeight;
-      this.orientationMode.set(isLandscape ? 'landscape' : 'portrait');
-    }
+  // Width of the player’s logical coordinate space (used for zone classification).
+  private logicalWidth(): number {
+    return this.isLandscapePresentation() ? window.innerHeight : window.innerWidth;
   }
 
   // Active Video & Context
@@ -257,7 +247,7 @@ export class Player implements AfterViewInit, OnDestroy {
 
   dismissPauseAd(): void {
     this.userDismissedPauseAd.set(true);
-    void this.admobService.detachNativeView('player_paused');
+    void this.admobService.hidePlayerPauseBanner();
   }
 
   readonly shouldShowPauseAd = computed(() => {
@@ -378,6 +368,7 @@ export class Player implements AfterViewInit, OnDestroy {
       document.documentElement.classList.add('in-player');
       document.body.classList.add('in-player');
     }
+    void this.admobService.hidePlayerPauseBanner();
 
     // Keep selectedDecoder synchronized with PlayerService
     effect(() => {
@@ -477,10 +468,22 @@ export class Player implements AfterViewInit, OnDestroy {
       void this.playerService.setSystemBarsVisible(shouldShowSystemBars);
     });
 
-    // Reset userDismissedPauseAd when video resumes playing (Requirement 4)
+    // Synchronize Center Pause Banner Ad with shouldShowPauseAd state
+    effect(() => {
+      const show = this.shouldShowPauseAd();
+      if (show) {
+        void this.admobService.showPlayerPauseBanner();
+      } else {
+        void this.admobService.hidePlayerPauseBanner();
+      }
+    });
+
+    // Reset userDismissedPauseAd and hide banner when video resumes playing
     effect(() => {
       if (this.isPlaying()) {
         this.userDismissedPauseAd.set(false);
+        this.isPausedByUser.set(false);
+        void this.admobService.hidePlayerPauseBanner();
       }
     });
   }
@@ -488,6 +491,8 @@ export class Player implements AfterViewInit, OnDestroy {
   async ngAfterViewInit(): Promise<void> {
     document.documentElement.classList.add('in-player');
     document.body.classList.add('in-player');
+    this.themeService.setPlayerCinemaBars();
+    void this.admobService.hidePlayerPauseBanner();
 
     try {
       // 1. Connect player UI to Service container
@@ -597,12 +602,6 @@ export class Player implements AfterViewInit, OnDestroy {
       // 6. Load video source
       await this.loadCurrentVideo();
 
-      // 7. Enable device auto-rotation by default & listen to physical rotation
-      void this.playerService.setOrientation('auto');
-      if (typeof window !== 'undefined' && 'addEventListener' in window) {
-        window.addEventListener('deviceorientation', this.deviceOrientationHandler, { passive: true });
-      }
-
       // 8. Lifecycle interruption & backgrounding listeners (Part C)
       void App.addListener('appStateChange', ({ isActive }) => {
         if (!isActive) {
@@ -631,8 +630,7 @@ export class Player implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     this.isPausedByUser.set(false);
     this.userDismissedPauseAd.set(false);
-    void this.admobService.detachNativeView('player_paused');
-    void this.admobService.destroyNativeAd('player_paused');
+    void this.admobService.hidePlayerPauseBanner();
     if (this.currentVideo) {
       const pos = this.currentTime();
       const dur = this.duration();
@@ -644,11 +642,7 @@ export class Player implements AfterViewInit, OnDestroy {
 
     document.documentElement.classList.remove('in-player');
     document.body.classList.remove('in-player');
-
-    if (typeof window !== 'undefined' && 'removeEventListener' in window) {
-      window.removeEventListener('deviceorientation', this.deviceOrientationHandler);
-    }
-    void this.playerService.setOrientation('portrait');
+    this.themeService.restoreThemeBars();
 
     for (const cleanup of this.navCleanups) {
       cleanup();
@@ -697,6 +691,9 @@ export class Player implements AfterViewInit, OnDestroy {
 
     void this.playerService.resetScreenBrightness();
     void this.playerService.setSystemBarsVisible(true);
+    // Reset native video presentation rotation so the next session starts at portrait
+    void this.playerService.setVideoRotation(0);
+    this.isLandscapePresentation.set(false);
     void this.playerService.disconnect();
   }
 
@@ -916,7 +913,7 @@ export class Player implements AfterViewInit, OnDestroy {
       // User explicitly resumed playback
       this.isPausedByUser.set(false);
       this.userDismissedPauseAd.set(false);
-      void this.admobService.detachNativeView('player_paused');
+      void this.admobService.hidePlayerPauseBanner();
     }
     await this.playerService.togglePlay();
   }
@@ -1092,16 +1089,17 @@ export class Player implements AfterViewInit, OnDestroy {
     });
   }
 
-  executeDoubleTap(clientX: number): void {
+  executeDoubleTap(clientX: number, clientY: number = 0): void {
     this.zone.run(() => {
       if (this.isLocked()) {
         this.onLockedScreenInteraction();
         return;
       }
 
-      const width = window.innerWidth;
-      const isLeft = clientX < width * 0.35;
-      const isRight = clientX > width * 0.65;
+      const width = this.logicalWidth();
+      const logical = this.toLogicalCoord(clientX, clientY);
+      const isLeft = logical.x < width * 0.35;
+      const isRight = logical.x > width * 0.65;
 
       if (isLeft) {
         this.isPausedByUser.set(false);
@@ -1157,14 +1155,17 @@ export class Player implements AfterViewInit, OnDestroy {
 
     // Single pointer sequence (first pointer down)
     if (this.activePointers.size === 1) {
-      this.gestureStartX = event.clientX;
-      this.gestureStartY = event.clientY;
+      // Remap viewport coords into player logical space (identity in portrait;
+      // inverse-90°CW in landscape presentation).
+      const logical = this.toLogicalCoord(event.clientX, event.clientY);
+      this.gestureStartX = logical.x;
+      this.gestureStartY = logical.y;
       this.gestureStartTime = now;
       this.gestureStartVolume = this.playerService.systemVolumeFraction;
       this.gestureStartBrightness = this.brightnessLevel();
       this.gestureStartPosition = this.currentTime();
 
-      if (this.gestureStartX > window.innerWidth * 0.45) {
+      if (this.gestureStartX > this.logicalWidth() * 0.45) {
         void this.playerService.getSystemMediaVolume().then((res) => {
           if (this.gestureState !== GestureState.VOLUME && res && typeof res.percentage === 'number') {
             this.gestureStartVolume = res.percentage / 100;
@@ -1231,8 +1232,10 @@ export class Player implements AfterViewInit, OnDestroy {
     // Only process single pointer for gestures
     if (this.activePointers.size !== 1) return;
 
-    const deltaX = event.clientX - this.gestureStartX;
-    const deltaY = event.clientY - this.gestureStartY;
+    // Remap current pointer position into player logical space.
+    const logicalCurrent = this.toLogicalCoord(event.clientX, event.clientY);
+    const deltaX = logicalCurrent.x - this.gestureStartX;
+    const deltaY = logicalCurrent.y - this.gestureStartY;
     const absX = Math.abs(deltaX);
     const absY = Math.abs(deltaY);
 
@@ -1251,7 +1254,7 @@ export class Player implements AfterViewInit, OnDestroy {
       this.clearTapTimers();
       this.clearLongPressTimer();
 
-      const screenWidth = window.innerWidth;
+      const screenWidth = this.logicalWidth();
       const startX = this.gestureStartX;
 
       // Vertical vs Horizontal classification (dominance ratio 1.15)
@@ -1428,7 +1431,7 @@ export class Player implements AfterViewInit, OnDestroy {
     if (this.gestureState === GestureState.POSSIBLE_DOUBLE_TAP) {
       this.clearTapTimers();
       this.gestureState = GestureState.IDLE;
-      this.executeDoubleTap(event.clientX);
+      this.executeDoubleTap(event.clientX, event.clientY);
       return;
     }
 
@@ -1451,7 +1454,7 @@ export class Player implements AfterViewInit, OnDestroy {
         this.clearTapTimers();
         this.lastTapTime = 0;
         this.gestureState = GestureState.IDLE;
-        this.executeDoubleTap(clientX);
+        this.executeDoubleTap(clientX, clientY);
         return;
       }
 
@@ -2201,13 +2204,24 @@ export class Player implements AfterViewInit, OnDestroy {
     const isPermanent = this.playerDeleteTargetMode() === 'permanent';
     this.closePlayerDeleteModal();
 
+    let success = false;
     if (isPermanent) {
-      await this.recycleBinService.permanentlyDelete(video.id);
-      this.showToast('Permanently deleted from device');
+      success = await this.recycleBinService.permanentlyDelete(video.id);
+      if (success) {
+        this.showToast('Permanently deleted from device');
+      } else {
+        this.showToast('Could not delete video. Storage permission may be required.');
+      }
     } else {
-      await this.recycleBinService.moveToRecycleBin(video);
-      this.showToast('Moved to Recycle Bin (kept for 30 days) 🗑️');
+      success = await this.recycleBinService.moveToRecycleBin(video);
+      if (success) {
+        this.showToast('Moved to Recycle Bin (kept for 30 days) 🗑️');
+      } else {
+        this.showToast('Could not move video to Recycle Bin. Storage permission may be required.');
+      }
     }
+
+    if (!success) return;
 
     // Remove from active playlist in player
     const currentList = this.playlist();
@@ -2306,45 +2320,32 @@ export class Player implements AfterViewInit, OnDestroy {
   // ROTATION & ORIENTATION
   // =========================================================
 
-  toggleOrientation(): void {
-    const isLandscape = typeof window !== 'undefined' && window.innerWidth >= window.innerHeight;
-    const nextMode: 'portrait' | 'landscape' = isLandscape ? 'portrait' : 'landscape';
-
-    this.orientationMode.set(nextMode);
-    // In Android: 'sensor_landscape' enables dual landscape rotation, 'portrait' locks portrait
-    const targetOrientation = nextMode === 'landscape' ? 'sensor_landscape' : 'portrait';
-    void this.playerService.setOrientation(targetOrientation);
-
-    this.showToast(nextMode === 'landscape' ? 'Landscape Mode' : 'Portrait Mode', 'rotate');
-  }
-
-  toggleOrientationLock(): void {
-    const willLock = !this.isOrientationLocked();
-    this.isOrientationLocked.set(willLock);
-
-    if (willLock) {
-      const isLandscape = typeof window !== 'undefined' && window.innerWidth >= window.innerHeight;
-      const currentMode: 'portrait' | 'landscape' = isLandscape ? 'landscape' : 'portrait';
-      this.orientationMode.set(currentMode);
-      const targetOrientation = currentMode === 'landscape' ? 'landscape' : 'portrait';
-      void this.playerService.setOrientation(targetOrientation);
-      this.showToast('🔒 Orientation Locked');
-    } else {
-      this.orientationMode.set('auto');
-      void this.playerService.setOrientation('auto');
-      this.showToast('🔄 Auto-Rotate Enabled');
-    }
-  }
-
-  // Alias for backward compatibility
-  cycleOrientation(): void {
-    this.toggleOrientation();
-  }
-
+  /**
+   * Toggle the player presentation between Portrait and Landscape (90° CW).
+   * This is a presentation-layer operation only — the Activity remains
+   * freely resizable and orientation-unrestricted (Android 16 compliant).
+   */
   toggleRotation(): void {
-    this.rotationAngle.update((angle) => (angle + 90) % 360);
-    this.showToast(`🔄 Rotated: ${this.rotationAngle()}°`);
+    const willBeLandscape = !this.isLandscapePresentation();
+    this.isLandscapePresentation.set(willBeLandscape);
+    // Dispatch native presentation rotation (0 = portrait, 90 = landscape).
+    void this.playerService.setVideoRotation(willBeLandscape ? 90 : 0);
+    // Synchronize system bar visibility with the presentation layer.
+    // In landscape presentation the portrait-positioned system bars create a
+    // visual mismatch, so we enter immersive mode automatically.
+    // In portrait, restore bars — but only if fullscreen mode is NOT already
+    // managing bar visibility (fullscreen has its own show/hide contract).
+    if (willBeLandscape) {
+      void this.playerService.setSystemBarsVisible(false);
+    } else if (!this.playerService.fullscreen()) {
+      void this.playerService.setSystemBarsVisible(true);
+    }
+    // No toast or HUD — the visual change is self-evident.
   }
+
+  // Alias kept for any existing call sites in the template.
+  toggleOrientation(): void { this.toggleRotation(); }
+  cycleOrientation(): void { this.toggleRotation(); }
 
   // =========================================================
   // NIGHT MODE, REPEAT, SHUFFLE, MUTE
@@ -2393,6 +2394,11 @@ export class Player implements AfterViewInit, OnDestroy {
   }
 
   async takeScreenshot(): Promise<void> {
+    // If pause ad is showing, dismiss it first so the screenshot is clean
+    if (this.shouldShowPauseAd()) {
+      this.dismissPauseAd();
+      await new Promise(r => setTimeout(r, 60));
+    }
     try {
       const res = await this.playerService.captureScreenshot();
       if (res && res.success) {
@@ -2588,26 +2594,8 @@ export class Player implements AfterViewInit, OnDestroy {
     this.showToast(`Video Scaling: ${mode.toUpperCase()}`);
   }
 
-  async setScreenOrientation(mode: 'auto' | 'portrait' | 'landscape' | 'sensor' | 'locked_portrait' | 'locked_landscape'): Promise<void> {
-    this.currentOrientation.set(mode);
-    const isLandscape = mode === 'landscape' || mode === 'locked_landscape';
-    this.orientationMode.set(isLandscape ? 'landscape' : 'portrait');
-
-    let nativeOrientation = 'auto';
-    if (mode === 'portrait' || mode === 'locked_portrait') {
-      nativeOrientation = 'portrait';
-    } else if (mode === 'landscape') {
-      nativeOrientation = 'sensor_landscape';
-    } else if (mode === 'locked_landscape') {
-      nativeOrientation = 'landscape';
-    } else if (mode === 'sensor') {
-      nativeOrientation = 'sensor';
-    } else {
-      nativeOrientation = 'auto';
-    }
-    await this.playerService.setOrientation(nativeOrientation);
-    this.showToast(`Orientation: ${mode.replace('_', ' ').toUpperCase()}`);
-  }
+  // setScreenOrientation removed: Auto Rotation feature removed.
+  // Manual rotation is controlled exclusively via toggleRotation() / cycleOrientation().
 
   lockPlayer(): void {
     this.showMoreMenu.set(false);

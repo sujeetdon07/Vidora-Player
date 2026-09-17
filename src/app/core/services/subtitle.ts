@@ -135,11 +135,11 @@ export class SubtitleService {
     // If the video URL has an associated subtitle, or we provide mock cues:
     if (url.includes('BigBuckBunny') || url.includes('sample')) {
       return [
-        { start: 1, end: 4, text: '[Music playing] Welcome to Vidora Player!' },
+        { start: 1, end: 4, text: '[Music playing] Welcome to VidoVista!' },
         { start: 5, end: 10, text: 'This video demonstrates custom high-quality sub rendering.' },
         { start: 11, end: 15, text: 'You can swipe horizontally to seek, or vertically to adjust volume/brightness.' },
         { start: 20, end: 25, text: 'Enjoy a premium, distraction-free movie watching experience.' },
-        { start: 30, end: 35, text: 'Vidora Player: VLC versatility meets MX usability.' }
+        { start: 30, end: 35, text: 'VidoVista: VLC versatility meets MX usability.' }
       ];
     }
     return [];

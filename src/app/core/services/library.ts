@@ -1652,7 +1652,7 @@ export class LibraryService {
         if (navigator.canShare({ files })) {
           await navigator.share({
             files,
-            title: `Vidora Player Videos (${videos.length})`,
+            title: `VidoVista Videos (${videos.length})`,
           });
           return;
         }

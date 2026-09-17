@@ -1,4 +1,4 @@
-import { Component, inject, signal, effect } from '@angular/core';
+import { Component, inject, signal, effect, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
   SortLayoutService,
@@ -10,6 +10,7 @@ import {
   AdvancedSortConfig,
 } from '../../../core/services/sort-layout';
 import { TranslationService } from '../../../core/services/translation';
+import { AdMobService } from '../../../core/services/admob';
 import { VidoraIconComponent } from '../vidora-icon';
 
 @Component({
@@ -19,9 +20,10 @@ import { VidoraIconComponent } from '../vidora-icon';
   templateUrl: './sort-layout-sheet.component.html',
   styleUrl: './sort-layout-sheet.component.scss',
 })
-export class SortLayoutSheetComponent {
+export class SortLayoutSheetComponent implements OnDestroy {
   readonly sortLayout = inject(SortLayoutService);
   private readonly translationService = inject(TranslationService);
+  private readonly admobService = inject(AdMobService);
 
   t(key: string, defaultText?: string): string {
     return this.translationService.translate(key, defaultText);
@@ -57,10 +59,16 @@ export class SortLayoutSheetComponent {
 
   constructor() {
     effect(() => {
-      if (this.sortLayout.isModalOpen()) {
+      const open = this.sortLayout.isModalOpen();
+      this.admobService.setOverlayActive('sort-layout-sheet', open);
+      if (open) {
         this.resetFromService();
       }
-    });
+    }, { allowSignalWrites: true });
+  }
+
+  ngOnDestroy(): void {
+    this.admobService.setOverlayActive('sort-layout-sheet', false);
   }
 
   resetFromService(): void {

@@ -171,4 +171,12 @@ describe('Home', () => {
     expect(component.t('common.done')).toBe('Done');
     expect(component.t('common.cancel')).toBe('Cancel');
   });
+
+  it('should synchronize About page version and build details with AppInfoService', () => {
+    expect(component.appInfoService).toBeTruthy();
+    expect(component.appInfoService.version()).toBe('1.1.3');
+    expect(String(component.appInfoService.buildNumber())).toBe('1013');
+    expect(component.appInfoService.appName()).toBe('VidoVista');
+    expect(component.appInfoService.packageName()).toBe('com.vidora.player');
+  });
 });

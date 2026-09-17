@@ -5,7 +5,6 @@ import android.app.PictureInPictureParams;
 import android.app.PendingIntent;
 import android.app.RemoteAction;
 import android.content.Context;
-import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -76,6 +75,7 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.exoplayer.audio.AudioCapabilities;
 import androidx.media3.exoplayer.audio.AudioSink;
@@ -186,6 +186,8 @@ public class Media3PlayerPlugin extends Plugin {
     private int lastBoundsTop = 0;
     private int lastBoundsWidth = 0;
     private int lastBoundsHeight = 0;
+    // Current video presentation rotation (0, 90, 180, 270 degrees)
+    private int currentVideoRotation = 0;
 
     @Override
     public void load() {
@@ -759,9 +761,6 @@ public class Media3PlayerPlugin extends Plugin {
             }
             player.setPlayWhenReady(playWhenReady);
             player.prepare();
-            if (startPositionMs > 0) {
-                player.seekTo(startPositionMs);
-            }
         } else {
             // Always prepare the media item in ExoPlayer so its native MatroskaExtractor parses
             // all container tracks (10-bit HEVC, 5.1 HE-AAC audio, and subtitles).
@@ -774,9 +773,6 @@ public class Media3PlayerPlugin extends Plugin {
             }
             player.setPlayWhenReady(playWhenReady);
             player.prepare();
-            if (startPositionMs > 0) {
-                player.seekTo(startPositionMs);
-            }
         }
 
         int audioSessionId = player.getAudioSessionId();
@@ -864,8 +860,7 @@ public class Media3PlayerPlugin extends Plugin {
                 if (activity != null) {
                     Window window = activity.getWindow();
                     if (window != null) {
-                        window.getAttributes().layoutInDisplayCutoutMode =
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                        AndroidCompatibility.applyDisplayCutoutMode(window);
                         WindowCompat.setDecorFitsSystemWindows(window, false);
                         WindowInsetsControllerCompat insetsController =
                             WindowCompat.getInsetsController(window, window.getDecorView());
@@ -1022,8 +1017,32 @@ public class Media3PlayerPlugin extends Plugin {
         if (playerView == null) return;
         ViewGroup parent = (ViewGroup) playerView.getParent();
         if (parent == null) return;
-        ViewGroup.LayoutParams params = createLayoutParams(parent, x, y, width, height);
-        playerView.setLayoutParams(params);
+
+        // Allow the rotated PlayerView to draw outside its layout bounds without clipping
+        parent.setClipChildren(false);
+        parent.setClipToPadding(false);
+
+        int rot = currentVideoRotation;
+        if (rot == 90 || rot == 270) {
+            // For 90° / 270° rotations the PlayerView is physically swapped (portrait↔landscape).
+            // We keep the layout bounds matching the container rectangle (width × height)
+            // but transpose the view's own w/h so aspect-ratio fitting works correctly,
+            // then shift the view's pivot so it stays centred inside the container.
+            int layoutW = height;  // transposed: view's own width = container height
+            int layoutH = width;   // transposed: view's own height = container width
+            int centerX = x + width / 2;
+            int centerY = y + height / 2;
+            int layoutLeft = centerX - layoutW / 2;
+            int layoutTop  = centerY - layoutH / 2;
+            ViewGroup.LayoutParams params = createLayoutParams(parent, layoutLeft, layoutTop, layoutW, layoutH);
+            playerView.setLayoutParams(params);
+        } else {
+            // 0° / 180° — normal bounds
+            ViewGroup.LayoutParams params = createLayoutParams(parent, x, y, width, height);
+            playerView.setLayoutParams(params);
+        }
+        // Apply the visual rotation after layout so the view rotates around its centre
+        playerView.setRotation(rot);
     }
 
     // =========================================================
@@ -1047,6 +1066,7 @@ public class Media3PlayerPlugin extends Plugin {
             videoBrightnessOverlay = null;
             playerView = null;
             rootContainer = null;
+            currentVideoRotation = 0;
             isPlayerActive = false;
             updatePictureInPictureParams();
 
@@ -1054,7 +1074,6 @@ public class Media3PlayerPlugin extends Plugin {
 
             Activity activity = getActivity();
             if (activity != null) {
-                activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                 Window window = activity.getWindow();
                 if (window != null) {
                     WindowInsetsControllerCompat insetsController =
@@ -1345,8 +1364,7 @@ public class Media3PlayerPlugin extends Plugin {
                     WindowInsetsControllerCompat insetsController =
                         WindowCompat.getInsetsController(window, window.getDecorView());
                     if (fullscreen) {
-                        window.getAttributes().layoutInDisplayCutoutMode =
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                        AndroidCompatibility.applyDisplayCutoutMode(window);
                         if (insetsController != null) {
                             insetsController.hide(WindowInsetsCompat.Type.systemBars());
                             insetsController.setSystemBarsBehavior(
@@ -1355,14 +1373,12 @@ public class Media3PlayerPlugin extends Plugin {
                             insetsController.setAppearanceLightStatusBars(false);
                             insetsController.setAppearanceLightNavigationBars(false);
                         }
-                        activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
                     } else {
                         if (insetsController != null) {
                             insetsController.show(WindowInsetsCompat.Type.systemBars());
                             insetsController.setAppearanceLightStatusBars(false);
                             insetsController.setAppearanceLightNavigationBars(false);
                         }
-                        activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                     }
                 }
 
@@ -2355,30 +2371,46 @@ public class Media3PlayerPlugin extends Plugin {
 
     @PluginMethod
     public void setOrientation(PluginCall call) {
-        String orientation = call.getString("orientation", "auto");
+        // No-op for Android 16 / large-screen compliance:
+        // Orientation restrictions are removed so the window and device naturally adapt.
+        call.resolve();
+    }
+
+    // =========================================================
+    // VIDEO PRESENTATION ROTATION
+    // =========================================================
+
+    @PluginMethod
+    public void setVideoRotation(PluginCall call) {
+        Integer rotation = call.getInt("rotation", 0);
+        // Normalise to the four cardinal presentation angles
+        int rot = ((rotation % 360) + 360) % 360;
+        if (rot != 0 && rot != 90 && rot != 180 && rot != 270) {
+            call.reject("Rotation must be 0, 90, 180, or 270 degrees.");
+            return;
+        }
+        currentVideoRotation = rot;
+
         Activity activity = getActivity();
         if (activity == null) {
             call.resolve();
             return;
         }
         activity.runOnUiThread(() -> {
-            switch (orientation) {
-                case "landscape":
-                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-                    break;
-                case "sensor_landscape":
-                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-                    break;
-                case "portrait":
-                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-                    break;
-                case "auto":
-                case "sensor":
-                default:
-                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
-                    break;
+            try {
+                if (playerView != null) {
+                    updatePlayerViewLayout(
+                        lastBoundsLeft,
+                        lastBoundsTop,
+                        lastBoundsWidth,
+                        lastBoundsHeight
+                    );
+                }
+                call.resolve();
+            } catch (Exception e) {
+                Log.w(TAG, "setVideoRotation error: " + e.getMessage());
+                call.reject("Failed to apply video rotation: " + e.getMessage());
             }
-            call.resolve();
         });
     }
 
@@ -2981,22 +3013,34 @@ public class Media3PlayerPlugin extends Plugin {
     private void handlePlaybackError(@NonNull PlaybackException error) {
         Log.e("VIDORA_PLAYBACK", "Playback error: " + error.getMessage() + " [code=" + error.errorCode + " " + error.getErrorCodeName() + "]", error);
 
-        boolean isDecoderError = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
-            || error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
-            || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
-            || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
-            || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED;
-        Throwable cause = error.getCause();
-        if (!isDecoderError && cause != null) {
-            String causeName = cause.getClass().getName();
-            String causeMsg = cause.getMessage() != null ? cause.getMessage().toLowerCase() : "";
-            if (causeName.contains("Decoder") || causeName.contains("Codec")
-                || causeMsg.contains("decoder") || causeMsg.contains("codec")
-                || causeMsg.contains("unsupported") || causeMsg.contains("exceeds")
-                || causeMsg.contains("capabilities")) {
-                isDecoderError = true;
+        boolean isVideoDecoderError = false;
+        if (error instanceof ExoPlaybackException) {
+            ExoPlaybackException exoError = (ExoPlaybackException) error;
+            if (exoError.type == ExoPlaybackException.TYPE_RENDERER) {
+                Format format = exoError.rendererFormat;
+                if (format != null && format.sampleMimeType != null && MimeTypes.isVideo(format.sampleMimeType)) {
+                    isVideoDecoderError = true;
+                }
             }
         }
+
+        if (!isVideoDecoderError) {
+            boolean hasDecoderCode = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                || error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+                || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
+                || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED;
+            if (hasDecoderCode) {
+                Throwable cause = error.getCause();
+                if (cause != null) {
+                    String causeName = cause.getClass().getName();
+                    String causeMsg = cause.getMessage() != null ? cause.getMessage().toLowerCase() : "";
+                    if (!causeName.contains("Audio") && !causeMsg.contains("audio") && !causeMsg.contains("sink") && !causeMsg.contains("track")) {
+                        isVideoDecoderError = true;
+                    }
+                }
+            }
+        }
+
         boolean isAudioSinkError = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
             || error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED;
         boolean isTransient = error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
@@ -3007,28 +3051,38 @@ public class Media3PlayerPlugin extends Plugin {
             || error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED;
         boolean isRuntimeCheckError = error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK;
 
-        boolean canRecover = (isDecoderError || isAudioSinkError || isTransient || isParsingError || isRuntimeCheckError) && recoveryAttempts < MAX_RECOVERY_ATTEMPTS;
+        boolean canRecover = (isVideoDecoderError || isAudioSinkError || isTransient || isParsingError || isRuntimeCheckError || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED) && recoveryAttempts < MAX_RECOVERY_ATTEMPTS;
 
         if (canRecover && currentMediaUri != null) {
             recoveryAttempts++;
             long resumePositionMs = Math.max(0, lastSafePlaybackPositionMs);
-            // Requirement 2: when any video that does not support playable on HW, automatically select SW based on video and start video playing
             boolean shouldResumePlay = wasPlayingBeforeError 
                 || (player != null && (player.isPlaying() || player.getPlayWhenReady()))
                 || resumePositionMs == 0;
 
-            Log.w("VIDORA_RECOVERY", "Attempting automatic recovery " + recoveryAttempts + "/" + MAX_RECOVERY_ATTEMPTS
-                + " at " + resumePositionMs + "ms. Decoder mode: " + currentDecoderMode);
-
-            if (isDecoderError) {
-                currentDecoderMode = "SW";
+            String oldMode = currentDecoderMode;
+            if (isVideoDecoderError) {
+                if ("HW".equalsIgnoreCase(currentDecoderMode)) {
+                    if (recoveryAttempts == 1) {
+                        currentDecoderMode = "HW+";
+                    } else {
+                        currentDecoderMode = "SW";
+                    }
+                } else if ("HW+".equalsIgnoreCase(currentDecoderMode)) {
+                    currentDecoderMode = "SW";
+                }
             }
 
-            JSObject recoveringData = new JSObject();
-            recoveringData.put("attempt", recoveryAttempts);
-            recoveringData.put("maxAttempts", MAX_RECOVERY_ATTEMPTS);
-            recoveringData.put("decoderMode", currentDecoderMode);
-            notifyListeners("playbackRecovering", recoveringData);
+            Log.w("VIDORA_RECOVERY", "Attempting automatic recovery " + recoveryAttempts + "/" + MAX_RECOVERY_ATTEMPTS
+                + " at " + resumePositionMs + "ms. Decoder mode: " + oldMode + " -> " + currentDecoderMode);
+
+            if (isVideoDecoderError && !currentDecoderMode.equalsIgnoreCase(oldMode)) {
+                JSObject recoveringData = new JSObject();
+                recoveringData.put("attempt", recoveryAttempts);
+                recoveringData.put("maxAttempts", MAX_RECOVERY_ATTEMPTS);
+                recoveringData.put("decoderMode", currentDecoderMode);
+                notifyListeners("playbackRecovering", recoveringData);
+            }
 
             playerHandler.post(() -> {
                 try {
@@ -3131,17 +3185,6 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     private void releasePlayerInternal() {
-        if (playerView != null) {
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                playerView.setPlayer(null);
-            } else {
-                getActivity().runOnUiThread(() -> {
-                    if (playerView != null) {
-                        playerView.setPlayer(null);
-                    }
-                });
-            }
-        }
         if (player == null) return;
         try {
             player.stop();
@@ -3309,9 +3352,12 @@ public class Media3PlayerPlugin extends Plugin {
                     ((ViewGroup) videoBrightnessOverlay.getParent()).removeView(videoBrightnessOverlay);
                 }
                 videoBrightnessOverlay = null;
-                if (playerView != null && playerView.getParent() instanceof ViewGroup) {
-                    ViewGroup parent = (ViewGroup) playerView.getParent();
-                    parent.removeView(playerView);
+                if (playerView != null) {
+                    playerView.setPlayer(null);
+                    if (playerView.getParent() instanceof ViewGroup) {
+                        ViewGroup parent = (ViewGroup) playerView.getParent();
+                        parent.removeView(playerView);
+                    }
                 }
                 playerView = null;
                 rootContainer = null;

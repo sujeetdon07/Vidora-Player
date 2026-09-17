@@ -955,9 +955,13 @@ public class VideoScannerPlugin extends Plugin {
         String pathStr = call.getString("path");
 
         new Thread(() -> {
-            boolean deleted = false;
             try {
                 Context context = getContext();
+                if (AndroidCompatibility.isAtLeastAndroid11() && !Environment.isExternalStorageManager()) {
+                    call.reject("All Files Access (Manage Storage) permission is required to delete videos from device storage. Please grant permission in Settings.");
+                    return;
+                }
+
                 ContentResolver resolver = context.getContentResolver();
 
                 // 1. Resolve target physical file on device (checks path, trash, or queries MediaStore)
@@ -974,20 +978,20 @@ public class VideoScannerPlugin extends Plugin {
 
                 String deletedPath = targetFile != null ? targetFile.getAbsolutePath() : (pathStr != null ? pathStr : "");
 
+                boolean physicalDeleted = false;
                 // 2. Delete physical file directly from filesystem
                 if (targetFile != null && targetFile.exists()) {
                     try {
-                        deleted = targetFile.delete();
+                        physicalDeleted = targetFile.delete();
                     } catch (Exception ignored) {}
                 }
 
+                int mediaStoreDeleteRows = 0;
                 // 3. Delete MediaStore row by URI
                 if (uriStr != null && !uriStr.trim().isEmpty()) {
                     try {
                         Uri uri = Uri.parse(uriStr);
-                        if (resolver.delete(uri, null, null) > 0) {
-                            deleted = true;
-                        }
+                        mediaStoreDeleteRows += resolver.delete(uri, null, null);
                     } catch (Exception ignored) {}
                 }
 
@@ -999,10 +1003,20 @@ public class VideoScannerPlugin extends Plugin {
                         Uri contentUri = AndroidCompatibility.isAtLeastAndroid10()
                             ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
                             : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-                        if (resolver.delete(contentUri, MediaStore.Video.Media._ID + "=?", new String[]{String.valueOf(id)}) > 0) {
-                            deleted = true;
-                        }
+                        mediaStoreDeleteRows += resolver.delete(contentUri, MediaStore.Video.Media._ID + "=?", new String[]{String.valueOf(id)});
                     } catch (Exception ignored) {}
+                }
+
+                if (targetFile != null && targetFile.exists() && !physicalDeleted) {
+                    try {
+                        physicalDeleted = targetFile.delete();
+                    } catch (Exception ignored) {}
+                }
+
+                boolean sourceExistsAfterDelete = (targetFile != null && targetFile.exists());
+                if (sourceExistsAfterDelete) {
+                    call.reject("Failed to delete physical video file (" + deletedPath + "). Ensure All Files Access permission is granted.");
+                    return;
                 }
 
                 // 5. Broadcast to MediaScannerConnection so Android MediaStore drops the deleted path
@@ -1023,14 +1037,10 @@ public class VideoScannerPlugin extends Plugin {
 
                 JSObject res = new JSObject();
                 res.put("success", true);
-                res.put("deleted", deleted);
+                res.put("deleted", true);
                 call.resolve(res);
             } catch (Exception error) {
-                JSObject res = new JSObject();
-                res.put("success", false);
-                res.put("deleted", false);
-                res.put("error", error.getMessage());
-                call.resolve(res);
+                call.reject("Failed to delete video: " + error.getMessage(), error);
             }
         }).start();
     }
@@ -1047,84 +1057,98 @@ public class VideoScannerPlugin extends Plugin {
         }
 
         new Thread(() -> {
-            int deletedCount = 0;
-            Context context = getContext();
-            ContentResolver resolver = context.getContentResolver();
-            ArrayList<String> deletedPaths = new ArrayList<>();
+            try {
+                Context context = getContext();
+                if (AndroidCompatibility.isAtLeastAndroid11() && !Environment.isExternalStorageManager()) {
+                    call.reject("All Files Access (Manage Storage) permission is required to delete videos from device storage. Please grant permission in Settings.");
+                    return;
+                }
 
-            for (int i = 0; i < items.length(); i++) {
-                try {
-                    JSObject item = JSObject.fromJSONObject(items.getJSONObject(i));
-                    String idStr = item.getString("id");
-                    String uriStr = item.getString("uri");
-                    String pathStr = item.getString("path");
+                int deletedCount = 0;
+                ContentResolver resolver = context.getContentResolver();
+                ArrayList<String> deletedPaths = new ArrayList<>();
 
-                    boolean deleted = false;
-                    File targetFile = null;
-                    if (pathStr != null && !pathStr.trim().isEmpty()) {
-                        File direct = new File(pathStr.trim());
-                        if (direct.exists()) {
-                            targetFile = direct;
+                for (int i = 0; i < items.length(); i++) {
+                    try {
+                        JSObject item = JSObject.fromJSONObject(items.getJSONObject(i));
+                        String idStr = item.getString("id");
+                        String uriStr = item.getString("uri");
+                        String pathStr = item.getString("path");
+
+                        File targetFile = null;
+                        if (pathStr != null && !pathStr.trim().isEmpty()) {
+                            File direct = new File(pathStr.trim());
+                            if (direct.exists()) {
+                                targetFile = direct;
+                            }
                         }
-                    }
-                    if (targetFile == null) {
-                        targetFile = resolvePhysicalSourceFile(context, pathStr, uriStr, idStr);
-                    }
+                        if (targetFile == null) {
+                            targetFile = resolvePhysicalSourceFile(context, pathStr, uriStr, idStr);
+                        }
 
-                    if (targetFile != null && targetFile.exists()) {
-                        try {
-                            if (targetFile.delete()) {
-                                deleted = true;
+                        boolean fileDeleted = false;
+                        if (targetFile != null && targetFile.exists()) {
+                            try {
+                                fileDeleted = targetFile.delete();
+                            } catch (Exception ignored) {}
+                        }
+
+                        if (uriStr != null && !uriStr.trim().isEmpty()) {
+                            try {
+                                if (resolver.delete(Uri.parse(uriStr), null, null) > 0) {
+                                    fileDeleted = true;
+                                }
+                            } catch (Exception ignored) {}
+                        }
+
+                        if (idStr != null && !idStr.trim().isEmpty()) {
+                            try {
+                                String cleanId = idStr.replace("device-", "").trim();
+                                long id = Long.parseLong(cleanId);
+                                Uri contentUri = AndroidCompatibility.isAtLeastAndroid10()
+                                    ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                                    : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                                if (resolver.delete(contentUri, MediaStore.Video.Media._ID + "=?", new String[]{String.valueOf(id)}) > 0) {
+                                    fileDeleted = true;
+                                }
+                            } catch (Exception ignored) {}
+                        }
+
+                        if (targetFile != null && targetFile.exists()) {
+                            fileDeleted = false;
+                        }
+
+                        if (fileDeleted) {
+                            deletedCount++;
+                            if (targetFile != null) {
                                 deletedPaths.add(targetFile.getAbsolutePath());
+                            } else if (pathStr != null && !pathStr.isEmpty()) {
+                                deletedPaths.add(pathStr);
                             }
-                        } catch (Exception ignored) {}
-                    }
-
-                    if (uriStr != null && !uriStr.trim().isEmpty()) {
-                        try {
-                            if (resolver.delete(Uri.parse(uriStr), null, null) > 0) {
-                                deleted = true;
+                            if (idStr != null) {
+                                try {
+                                    String cleanId = idStr.replace("device-", "").trim();
+                                    File cachedThumb = new File(context.getCacheDir(), "video_thumbnails/thumb_" + cleanId + ".jpg");
+                                    if (cachedThumb.exists()) cachedThumb.delete();
+                                } catch (Exception ignored) {}
                             }
-                        } catch (Exception ignored) {}
-                    }
+                        }
+                    } catch (Exception ignored) {}
+                }
 
-                    if (idStr != null && !idStr.trim().isEmpty()) {
-                        try {
-                            String cleanId = idStr.replace("device-", "").trim();
-                            long id = Long.parseLong(cleanId);
-                            Uri contentUri = AndroidCompatibility.isAtLeastAndroid10()
-                                ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
-                                : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-                            if (resolver.delete(contentUri, MediaStore.Video.Media._ID + "=?", new String[]{String.valueOf(id)}) > 0) {
-                                deleted = true;
-                            }
-                        } catch (Exception ignored) {}
-                    }
+                if (!deletedPaths.isEmpty()) {
+                    try {
+                        MediaScannerConnection.scanFile(context, deletedPaths.toArray(new String[0]), null, null);
+                    } catch (Exception ignored) {}
+                }
 
-                    if (idStr != null) {
-                        try {
-                            String cleanId = idStr.replace("device-", "").trim();
-                            File cachedThumb = new File(context.getCacheDir(), "video_thumbnails/thumb_" + cleanId + ".jpg");
-                            if (cachedThumb.exists()) cachedThumb.delete();
-                        } catch (Exception ignored) {}
-                    }
-
-                    if (deleted) {
-                        deletedCount++;
-                    }
-                } catch (Exception ignored) {}
+                JSObject res = new JSObject();
+                res.put("success", true);
+                res.put("count", deletedCount);
+                call.resolve(res);
+            } catch (Exception error) {
+                call.reject("Failed to delete video files: " + error.getMessage(), error);
             }
-
-            if (!deletedPaths.isEmpty()) {
-                try {
-                    MediaScannerConnection.scanFile(context, deletedPaths.toArray(new String[0]), null, null);
-                } catch (Exception ignored) {}
-            }
-
-            JSObject res = new JSObject();
-            res.put("success", true);
-            res.put("count", deletedCount);
-            call.resolve(res);
         }).start();
     }
 
@@ -1137,6 +1161,12 @@ public class VideoScannerPlugin extends Plugin {
         new Thread(() -> {
             int deletedCount = 0;
             try {
+                Context context = getContext();
+                if (AndroidCompatibility.isAtLeastAndroid11() && !Environment.isExternalStorageManager()) {
+                    call.reject("All Files Access (Manage Storage) permission is required to empty Recycle Bin from device storage. Please grant permission in Settings.");
+                    return;
+                }
+
                 File trashDir = getTrashDir();
                 File[] files = trashDir.listFiles();
                 if (files != null) {
@@ -1205,7 +1235,13 @@ public class VideoScannerPlugin extends Plugin {
 
         new Thread(() -> {
             try {
-                ContentResolver resolver = getContext().getContentResolver();
+                Context context = getContext();
+                if (AndroidCompatibility.isAtLeastAndroid11() && !Environment.isExternalStorageManager()) {
+                    call.reject("All Files Access (Manage Storage) permission is required to rename videos on device storage. Please grant permission in Settings.");
+                    return;
+                }
+
+                ContentResolver resolver = context.getContentResolver();
                 Uri targetContentUri = null;
                 long mediaStoreId = -1;
                 String existingDataPath = pathStr;
@@ -1859,7 +1895,13 @@ public class VideoScannerPlugin extends Plugin {
 
         new Thread(() -> {
             try {
-                ContentResolver resolver = getContext().getContentResolver();
+                Context context = getContext();
+                if (AndroidCompatibility.isAtLeastAndroid11() && !Environment.isExternalStorageManager()) {
+                    call.reject("All Files Access (Manage Storage) permission is required to rename folders on device storage. Please grant permission in Settings.");
+                    return;
+                }
+
+                ContentResolver resolver = context.getContentResolver();
                 String resolvedOldPath = folderPath;
 
                 if ((resolvedOldPath == null || resolvedOldPath.trim().isEmpty()) && videosArray != null && videosArray.length() > 0) {
@@ -1996,7 +2038,13 @@ public class VideoScannerPlugin extends Plugin {
 
         new Thread(() -> {
             try {
-                ContentResolver resolver = getContext().getContentResolver();
+                Context context = getContext();
+                if (AndroidCompatibility.isAtLeastAndroid11() && !Environment.isExternalStorageManager()) {
+                    call.reject("All Files Access (Manage Storage) permission is required to move video files on device storage. Please grant permission in Settings.");
+                    return;
+                }
+
+                ContentResolver resolver = context.getContentResolver();
                 int movedCount = 0;
                 JSArray movedVideos = new JSArray();
                 ArrayList<String> filesToScan = new ArrayList<>();
@@ -2221,7 +2269,13 @@ public class VideoScannerPlugin extends Plugin {
 
         new Thread(() -> {
             try {
-                ContentResolver resolver = getContext().getContentResolver();
+                Context context = getContext();
+                if (AndroidCompatibility.isAtLeastAndroid11() && !Environment.isExternalStorageManager()) {
+                    call.reject("All Files Access (Manage Storage) permission is required to delete folders from device storage. Please grant permission in Settings.");
+                    return;
+                }
+
+                ContentResolver resolver = context.getContentResolver();
                 int deletedCount = 0;
 
                 if (videosArray != null && videosArray.length() > 0) {

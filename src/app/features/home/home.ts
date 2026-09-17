@@ -1,8 +1,10 @@
-import { Component, computed, inject, signal, OnInit, OnDestroy, ViewChild, ElementRef, AfterViewInit } from '@angular/core';
+import { Component, computed, effect, inject, signal, OnInit, OnDestroy, ViewChild, ElementRef, AfterViewInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { SplashScreen } from '@capacitor/splash-screen';
 import { LibraryService, stripVideoExtension } from '../../core/services/library';
 import { PlayerService } from '../../core/services/player';
 import { VideoStateService } from '../../core/services/video-state';
@@ -22,6 +24,7 @@ import { RecycleBinService } from '../../core/services/recycle-bin';
 import { VaultService } from '../../core/services/vault';
 import { FeedbackService } from '../../core/services/feedback';
 import { ProblemReportService } from '../../core/services/problem-report';
+import { AppInfoService } from '../../core/services/app-info';
 
 export interface AppLanguageItem {
   code: string;
@@ -51,6 +54,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
   private readonly settingsService = inject(SettingsService);
   private readonly feedbackService = inject(FeedbackService);
   private readonly problemReportService = inject(ProblemReportService);
+  readonly appInfoService = inject(AppInfoService);
   readonly themeService = inject(ThemeService);
   readonly sortLayout = inject(SortLayoutService);
   readonly translationService = inject(TranslationService);
@@ -198,6 +202,37 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
   readonly folderPlaylistNewName = signal('');
   readonly showNewPlaylistPrompt = signal(false);
 
+  // Synchronize all overlay states with AdMobService to immediately hide native ads behind modals / drawers
+  readonly isAnyHomeOverlayOpen = computed(() => {
+    return (
+      this.searchActive() ||
+      this.playlistsActive() ||
+      this.settingsActive() ||
+      this.sortLayout.isModalOpen() ||
+      this.changePinModalActive() ||
+      this.folderMoveModalOpen() ||
+      this.folderCopyModalOpen() ||
+      this.folderPlaylistModalOpen() ||
+      this.folderRenameModalOpen() ||
+      this.folderDeleteModalOpen() ||
+      this.showNewFolderInput() ||
+      this.showNewPlaylistPrompt() ||
+      this.activeSettingModal() !== null ||
+      this.playlistContextMenuVideo() !== null ||
+      this.playlistInfoVideo() !== null ||
+      this.playlistRenameVideo() !== null ||
+      this.playlistDeleteVideo() !== null ||
+      this.playlistSelectionMenuOpen()
+    );
+  });
+
+  constructor() {
+    effect(() => {
+      const isOverlayOpen = this.isAnyHomeOverlayOpen();
+      this.admobService.setOverlayActive('home-overlays', isOverlayOpen);
+    }, { allowSignalWrites: true });
+  }
+
   // FAQ State (Screenshot Spec)
   readonly faqSearchQuery = signal<string>('');
   readonly expandedFaqId = signal<string | null>(null);
@@ -205,7 +240,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
     {
       id: 'formats',
       question: 'Which video formats are supported?',
-      answer: 'Vidora Player supports all major media formats including MP4, MKV, AVI, MOV, FLV, WebM, TS, 3GP, and WMV. Supported audio codecs include AAC, AC3 (Dolby Digital), EAC3, DTS, MP3, FLAC, and Opus with hardware acceleration.'
+      answer: 'VidoVista supports all major media formats including MP4, MKV, AVI, MOV, FLV, WebM, TS, 3GP, and WMV. Supported audio codecs include AAC, AC3 (Dolby Digital), EAC3, DTS, MP3, FLAC, and Opus with hardware acceleration.'
     },
     {
       id: 'unable_to_play',
@@ -230,7 +265,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
     {
       id: 'server_upload',
       question: 'Are my personal videos uploaded to any server?',
-      answer: 'Vidora Player operates as a local-first media player. Your personal videos, audio files, media library, and playback history remain strictly on your local device storage and are never uploaded to or hosted on any external server.'
+      answer: 'VidoVista operates as a local-first media player. Your personal videos, audio files, media library, and playback history remain strictly on your local device storage and are never uploaded to or hosted on any external server.'
     },
     {
       id: 'vault',
@@ -240,7 +275,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
     {
       id: 'background_play',
       question: 'Can I listen to video audio in the background?',
-      answer: 'Yes. Vidora Player supports background audio playback. When enabled in Player Settings or quick tools, audio continues playing seamlessly when you lock your phone or switch to other applications.'
+      answer: 'Yes. VidoVista supports background audio playback. When enabled in Player Settings or quick tools, audio continues playing seamlessly when you lock your phone or switch to other applications.'
     },
     {
       id: 'audio_sync',
@@ -571,7 +606,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
 
   openSettings(): void {
     this.settingsActive.set(true);
-    void this.admobService.setContainerVisible(false);
+    this.admobService.setOverlayActive('settings', true);
     void this.admobService.showBottomBanner();
     setTimeout(() => {
       if (this.settingsScrollContent?.nativeElement) {
@@ -587,7 +622,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
     this.savedPrivacyScrollTop = 0;
     this.modalParent = null;
     void this.admobService.hideBottomBanner();
-    void this.admobService.setContainerVisible(true);
+    this.admobService.setOverlayActive('settings', false);
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {},
@@ -698,13 +733,13 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
   }
 
   shareViaWhatsApp(): void {
-    const text = encodeURIComponent('Check out Vidora Player Pro - Ultra-Fast 4K/8K Media3 Local Video Player: https://vidoraplayer.app/download');
+    const text = encodeURIComponent('Check out VidoVista Pro - Ultra-Fast 4K/8K Media3 Local Video Player: https://vidoraplayer.app/download');
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   }
 
   shareViaTelegram(): void {
     const url = encodeURIComponent('https://vidoraplayer.app/download');
-    const text = encodeURIComponent('Vidora Player Pro - Ultra-Fast 4K/8K Media3 Local Video Player');
+    const text = encodeURIComponent('VidoVista Pro - Ultra-Fast 4K/8K Media3 Local Video Player');
     window.open(`https://t.me/share/url?url=${url}&text=${text}`, '_blank');
   }
 
@@ -830,7 +865,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
   submitRating(stars?: number): void {
     if (stars) this.userStarRating.set(stars);
     window.open('https://play.google.com/store/apps/details?id=com.vidora.player', '_blank');
-    this.showToast('Thank you for rating Vidora Player!');
+    this.showToast('Thank you for rating VidoVista!');
     this.closeSettingModal();
   }
 
@@ -898,8 +933,8 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
 
   async shareApp(): Promise<void> {
     const shareData = {
-      title: 'Vidora Player',
-      text: 'Check out Vidora Player - The ultimate 4K HDR hardware-accelerated video player with gesture controls and custom themes!',
+      title: 'VidoVista',
+      text: 'Check out VidoVista - The ultimate 4K HDR hardware-accelerated video player with gesture controls and custom themes!',
       url: 'https://play.google.com/store/apps/details?id=com.vidora.player'
     };
     if (typeof navigator !== 'undefined' && navigator.share) {
@@ -914,10 +949,10 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
         await navigator.clipboard.writeText(`${shareData.text} ${shareData.url}`);
         this.showToast('Link copied to clipboard! Share with friends.');
       } catch {
-        this.showToast('Download Vidora Player on Google Play!');
+        this.showToast('Download VidoVista on Google Play!');
       }
     } else {
-      this.showToast('Download Vidora Player on Google Play!');
+      this.showToast('Download VidoVista on Google Play!');
     }
   }
 
@@ -955,6 +990,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
   }
 
   async ngOnInit(): Promise<void> {
+    void this.appInfoService.syncNativeAppInfo();
     this.selectedLanguageCode.set(this.translationService.currentLanguage() || 'en');
     this.route.queryParams.subscribe(params => {
       if (params['settings'] === 'open') {
@@ -1080,10 +1116,12 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
       })
     );
 
-    // Trigger background MediaStore synchronization without blocking the UI
-    void this.libraryService.scanDeviceVideos().catch((err) => {
-      console.warn('Home: Background media scan warning:', err);
-    });
+    // Defer background MediaStore synchronization until after initial UI paint
+    setTimeout(() => {
+      void this.libraryService.scanDeviceVideos().catch((err) => {
+        console.warn('Home: Background media scan warning:', err);
+      });
+    }, 300);
   }
 
   ngAfterViewInit(): void {
@@ -1095,9 +1133,15 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
         }
       }, 0);
     }
+
+    // Dismiss the native VidoVista splash screen once Home view is initialized
+    if (Capacitor.isNativePlatform()) {
+      void SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => {});
+    }
   }
 
   ngOnDestroy(): void {
+    this.admobService.setOverlayActive('home-overlays', false);
     if (this.contentPanel?.nativeElement) {
       this.videoState.setHomeScroll(this.contentPanel.nativeElement.scrollTop);
     }
@@ -1547,24 +1591,41 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
       this.closePlaylistDeleteModal();
       if (list.length) {
         if (isPermanent) {
-          await this.recycleBinService.permanentlyDeleteBatch(list);
-          this.showToast(`Permanently deleted ${list.length} videos from device`);
+          const count = await this.recycleBinService.permanentlyDeleteBatch(list);
+          if (count > 0) {
+            this.showToast(`Permanently deleted ${count} videos from device`);
+            this.exitPlaylistSelectionMode();
+          } else {
+            this.showToast('Could not delete videos. Storage permission may be required.');
+          }
         } else {
-          await this.recycleBinService.moveBatchToRecycleBin(list);
-          this.showToast(`Moved ${list.length} videos to Recycle Bin (kept for 30 days) 🗑️`);
+          const count = await this.recycleBinService.moveBatchToRecycleBin(list);
+          if (count > 0) {
+            this.showToast(`Moved ${count} videos to Recycle Bin (kept for 30 days) 🗑️`);
+            this.exitPlaylistSelectionMode();
+          } else {
+            this.showToast('Could not move videos to Recycle Bin. Storage permission may be required.');
+          }
         }
-        this.exitPlaylistSelectionMode();
       }
     } else {
       const video = this.playlistDeleteVideo();
       this.closePlaylistDeleteModal();
       if (video) {
         if (isPermanent) {
-          await this.recycleBinService.permanentlyDelete(video.id);
-          this.showToast('Permanently deleted from device');
+          const ok = await this.recycleBinService.permanentlyDelete(video.id);
+          if (ok) {
+            this.showToast('Permanently deleted from device');
+          } else {
+            this.showToast('Could not delete video. Storage permission may be required.');
+          }
         } else {
-          await this.recycleBinService.moveToRecycleBin(video);
-          this.showToast('Moved to Recycle Bin (kept for 30 days) 🗑️');
+          const ok = await this.recycleBinService.moveToRecycleBin(video);
+          if (ok) {
+            this.showToast('Moved to Recycle Bin (kept for 30 days) 🗑️');
+          } else {
+            this.showToast('Could not move video to Recycle Bin. Storage permission may be required.');
+          }
         }
       }
     }
@@ -1862,13 +1923,22 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
       for (const name of foldersToDelete) {
         totalMoved += await this.recycleBinService.moveFolderToRecycleBin(name);
       }
-      this.showToast(`Moved to Recycle Bin. Items will be permanently deleted after 30 days.`);
+      if (totalMoved > 0) {
+        this.showToast(`Moved to Recycle Bin. Items will be permanently deleted after 30 days.`);
+        this.exitFolderSelectionMode();
+      } else {
+        this.showToast('Could not move folder to Recycle Bin. Storage permission may be required.');
+      }
     } else {
       const vids = this.selectedFolderVideos();
-      await this.recycleBinService.permanentlyDeleteBatch(vids, foldersToDelete);
-      this.showToast(`Permanently deleted from device.`);
+      const count = await this.recycleBinService.permanentlyDeleteBatch(vids, foldersToDelete);
+      if (count > 0) {
+        this.showToast(`Permanently deleted from device.`);
+        this.exitFolderSelectionMode();
+      } else {
+        this.showToast('Could not delete folder. Storage permission may be required.');
+      }
     }
-    this.exitFolderSelectionMode();
   }
 
   // =========================================================

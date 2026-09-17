@@ -22,7 +22,7 @@ describe('Manual Component', () => {
   });
 
   it('should display synced version badge', () => {
-    expect(component.appVersion()).toContain('2.4');
+    expect(component.appVersion()).toContain('1.1.3');
   });
 
   it('should support search query updates', () => {

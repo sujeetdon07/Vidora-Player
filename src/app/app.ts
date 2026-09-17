@@ -18,7 +18,7 @@ const Media3Player = registerPlugin<any>('Media3Player');
   styleUrl: './app.scss'
 })
 export class App implements OnInit {
-  protected readonly title = signal('Vidora Player');
+  protected readonly title = signal('VidoVista');
   private readonly router = inject(Router);
   private readonly themeService = inject(ThemeService); // Initialize Theme globally
   readonly admobService = inject(AdMobService);
@@ -27,19 +27,26 @@ export class App implements OnInit {
   readonly isNative = Capacitor.isNativePlatform();
 
   ngOnInit(): void {
-    // Dismiss native splash screen immediately with 0 delay
-    SplashScreen.hide().catch(() => {});
+    // Safety watchdog: dismiss native splash if route fails to mount or on unexpected error
+    setTimeout(() => {
+      void SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => {});
+    }, 1000);
 
     // Initialize native safe area insets for Android 15 edge-to-edge
     void this.initSafeArea();
 
-    // Initialize AdMob and UMP in the background
-    void this.admobService.initAdMobAndUmp();
+    // Initialize AdMob and UMP in the background after initial UI frame
+    setTimeout(() => {
+      void this.admobService.initAdMobAndUmp();
+    }, 400);
 
     // Listen to route changes: bottom banner on eligible screens (NOT home, NOT library, NOT player)
     this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
       .subscribe((event) => {
+        if (Capacitor.isNativePlatform()) {
+          void SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => {});
+        }
         const url = event.urlAfterRedirects || event.url;
         const cleanUrl = (url || '').split('?')[0].toLowerCase();
         if (cleanUrl !== '/' && cleanUrl !== '' && cleanUrl !== '/home') {
