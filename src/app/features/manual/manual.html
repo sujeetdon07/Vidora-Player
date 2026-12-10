@@ -69,6 +69,8 @@
         <button class="kw-chip" [class.active]="searchQuery() === 'playlists'" (click)="setSearch('playlists')">📁 Playlists</button>
         <button class="kw-chip" [class.active]="searchQuery() === 'vault'" (click)="setSearch('vault')">🔒 Vault</button>
         <button class="kw-chip" [class.active]="searchQuery() === 'recycle'" (click)="setSearch('recycle')">🗑️ Recycle Bin</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'music'" (click)="setSearch('music')">🎵 Music</button>
+        <button class="kw-chip" [class.active]="searchQuery() === 'status'" (click)="setSearch('status')">📥 Status Saver</button>
         <button class="kw-chip" [class.active]="searchQuery() === 'pip'" (click)="setSearch('pip')">⚡ PiP & Audio</button>
         <button class="kw-chip" [class.active]="searchQuery() === 'faq'" (click)="setSearch('faq')">❓ FAQ</button>
       </div>
@@ -199,9 +201,19 @@
                 <p>Enables reading and playing local media files stored in public and shared device directories on earlier Android versions.</p>
               </div>
               <div class="decoder-card">
-                <span class="badge sw-badge">MANAGE_EXTERNAL_STORAGE</span>
-                <h5>All Files Access (Optional)</h5>
-                <p>Powers advanced file management: moving deleted media to 30-day Recycle Bin, isolating files in the Secure Vault, and file renaming.</p>
+                <span class="badge sw-badge">SCOPED_STORAGE</span>
+                <h5>Scoped Storage &amp; MediaStore</h5>
+                <p>Powers safe file management: moving deleted media to 30-day Recycle Bin, isolating files in the Secure Vault, and file renaming via modern Android APIs.</p>
+              </div>
+              <div class="decoder-card">
+                <span class="badge hw-badge">READ_MEDIA_AUDIO</span>
+                <h5>Music Library &amp; Background Service</h5>
+                <p>Discovers local songs (MP3, FLAC, AAC, M4A, OGG) and powers foreground notification media playback controls safely offline.</p>
+              </div>
+              <div class="decoder-card">
+                <span class="badge hwp-badge">SAF FOLDER PICKER</span>
+                <h5>WhatsApp Status Folder Access</h5>
+                <p>Uses Android's privacy-safe Storage Access Framework so only the <code>.Statuses</code> folder you explicitly select is readable locally.</p>
               </div>
             </div>
           </div>
@@ -327,6 +339,19 @@
               </div>
             }
           </div>
+
+          <!-- Player Gesture Tutorial shortcut -->
+          <div class="tutorial-launch-card">
+            <div class="tutorial-launch-icon" aria-hidden="true">🎬</div>
+            <div class="tutorial-launch-text">
+              <h4>Player Gesture Tutorial</h4>
+              <p>Walk through the interactive gesture tutorial again inside the player.</p>
+            </div>
+            <button class="tutorial-launch-btn" (click)="resetGestureTutorial()" aria-label="Reset and show Player Gesture Tutorial">
+              Show Tutorial
+            </button>
+          </div>
+
         </div>
       </section>
     }
@@ -767,12 +792,88 @@
     }
 
     <!-- --------------------------------------------------- -->
-    <!-- CHAPTER 09: PIP, BACKGROUND AUDIO & SHORTCUTS       -->
+    <!-- CHAPTER 09: MUSIC PLAYER & AUDIO LIBRARY            -->
+    <!-- --------------------------------------------------- -->
+    @if (isSectionVisible('music-player')) {
+      <section id="sec-music-player" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">09</div>
+          <div class="header-titles">
+            <h3>🎵 Offline Music Player &amp; Audio Library</h3>
+            <p>Browse songs, folders, albums &amp; artists with animated Now Playing, slide tabs &amp; background playback</p>
+          </div>
+        </div>
+
+        <div class="card-body">
+          <p class="lead-text">
+            Switch anytime from the bottom navigation bar (<strong>Videos | Music | Status Saver</strong>) to open your full offline music player powered by a dedicated AndroidX Media3 background service.
+          </p>
+
+          <div class="feature-grid-3">
+            <div class="feature-box">
+              <div class="box-icon">👆</div>
+              <h4>Slide Tab Navigation</h4>
+              <p>Swipe left or right across <strong>Songs</strong>, <strong>Folders</strong>, <strong>Albums</strong>, <strong>Artists</strong>, and <strong>Favorites</strong> tabs, or swipe right inside a folder/album to return smoothly.</p>
+            </div>
+            <div class="feature-box">
+              <div class="box-icon">💿</div>
+              <h4>Now Playing Showcase</h4>
+              <p>Tap any song or the bottom mini-player to open the full Now Playing view featuring animated spinning vinyl disc artwork, live equalizer bars, built-in Audio Equalizer (presets, 5-band sliders &amp; Bass Boost), queue management, speed control, and a sleep timer.</p>
+            </div>
+            <div class="feature-box">
+              <div class="box-icon">🎧</div>
+              <h4>Seamless Multi-Tasking</h4>
+              <p>Music keeps playing smoothly when you switch to the Home screen (controlled via the compact Home mini-bar) or lock your phone, and automatically pauses when you start playing a video.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    }
+
+    <!-- --------------------------------------------------- -->
+    <!-- CHAPTER 10: WHATSAPP STATUS SAVER                   -->
+    <!-- --------------------------------------------------- -->
+    @if (isSectionVisible('status-saver')) {
+      <section id="sec-status-saver" class="guide-card">
+        <div class="card-header">
+          <div class="chapter-number-badge">10</div>
+          <div class="header-titles">
+            <h3>📥 WhatsApp &amp; Business Status Saver</h3>
+            <p>Preview, download, save permanently, and share recent photo &amp; video statuses locally</p>
+          </div>
+        </div>
+
+        <div class="card-body">
+          <div class="recycle-flow-diagram">
+            <div class="flow-step">
+              <div class="flow-icon">📂</div>
+              <h5>1. Grant Folder Access</h5>
+              <p>Select <strong>WA</strong> or <strong>Business</strong> in Status Saver, tap <strong>Allow Folder Access</strong>, and choose the hidden <code>.Statuses</code> folder.</p>
+            </div>
+            <div class="flow-arrow">➔</div>
+            <div class="flow-step">
+              <div class="flow-icon">👈</div>
+              <h5>2. Slide &amp; Preview</h5>
+              <p>Swipe left or right across <strong>Videos</strong>, <strong>Photos</strong>, and <strong>Saved</strong> tabs, and swipe inside Photo Lightbox to flip through images.</p>
+            </div>
+            <div class="flow-arrow">➔</div>
+            <div class="flow-step">
+              <div class="flow-icon">⬇️</div>
+              <h5>3. Save Permanently</h5>
+              <p>Tap Download on any status to save a copy to your device gallery in <strong>Chaupal Statuses</strong>, or tap Share anytime.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    }
+
+    <!-- --------------------------------------------------- -->
+    <!-- CHAPTER 11: PIP, BACKGROUND AUDIO & SHORTCUTS       -->
     <!-- --------------------------------------------------- -->
     @if (isSectionVisible('shortcuts-tips')) {
       <section id="sec-shortcuts-tips" class="guide-card">
         <div class="card-header">
-          <div class="chapter-number-badge">09</div>
+          <div class="chapter-number-badge">11</div>
           <div class="header-titles">
             <h3>⚡ PiP, Background Audio &amp; Shortcuts</h3>
             <p>Floating Picture-in-Picture window, background audio playback, hardware buttons &amp; earphone remotes</p>
@@ -819,12 +920,12 @@
     }
 
     <!-- --------------------------------------------------- -->
-    <!-- CHAPTER 10: FAQ & TROUBLESHOOTING GUIDE             -->
+    <!-- CHAPTER 12: FAQ & TROUBLESHOOTING GUIDE             -->
     <!-- --------------------------------------------------- -->
     @if (isSectionVisible('faq-troubleshooting')) {
       <section id="sec-faq-troubleshooting" class="guide-card">
         <div class="card-header">
-          <div class="chapter-number-badge">10</div>
+          <div class="chapter-number-badge">12</div>
           <div class="header-titles">
             <h3>❓ Frequently Asked Questions & Troubleshooting</h3>
             <p>Instant answers and step-by-step diagnostic solutions</p>

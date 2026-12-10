@@ -5,18 +5,24 @@ import android.app.PictureInPictureParams;
 import android.app.PendingIntent;
 import android.app.RemoteAction;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.Icon;
+import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Rational;
+import android.view.OrientationEventListener;
+import android.view.Surface;
 import androidx.core.content.ContextCompat;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.PixelCopy;
@@ -94,9 +100,11 @@ import androidx.media3.extractor.Extractor;
 import androidx.media3.extractor.ExtractorsFactory;
 import androidx.media3.extractor.mkv.MatroskaExtractor;
 import androidx.media3.extractor.mkv.PatchedMatroskaExtractor;
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor;
 import androidx.media3.extractor.mp4.Mp4Extractor;
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory;
 import androidx.media3.extractor.text.SubtitleParser;
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.text.TextOutput;
 import androidx.media3.exoplayer.text.TextRenderer;
@@ -127,15 +135,26 @@ public class Media3PlayerPlugin extends Plugin {
     private HandlerThread playerThread;
     private Handler playerHandler;
 
-    // Video Frame Brightness state (controls video frame brightness without altering hardware display backlight)
+    // Hardware Display Screen Brightness state
     private View videoBrightnessOverlay;
-    private float currentVideoBrightness = 1.0f;
+    private float currentVideoBrightness = -1.0f;
 
     // Seek Coordinator state
     private final AtomicLong seekIdGenerator = new AtomicLong(0);
     private long currentSeekId = 0;
     private boolean isSeekingActive = false;
     private long pendingSeekTargetMs = -1;
+    private long loadedMediaDurationMs = 0;
+
+    // Progress-aware buffering stall watchdog (never aborts active seek/loading progress)
+    private Runnable bufferingStallRunnable = null;
+    private Runnable seekWatchdogRunnable = null;
+    private static final long BUFFERING_STALL_CHECK_MS = 4500L;
+    private static final int MAX_STALL_NUDGE_ATTEMPTS = 1;
+    private long lastWatchdogBufferedPosMs = -1;
+    private boolean stallGraceCheckUsed = false;
+    private int stallNudgeAttempts = 0;
+    private int stallPlayerRebuildAttempts = 0;
 
     // Bounded Error Recovery state
     private int recoveryAttempts = 0;
@@ -162,6 +181,10 @@ public class Media3PlayerPlugin extends Plugin {
     private SmartMuxManager smartMuxManager = null;
     private DefaultMediaSourceFactory currentMediaSourceFactory = null;
 
+    // Orientation and Rotation Lock State
+    private OrientationEventListener orientationEventListener = null;
+    private boolean isRotationLocked = false;
+
     // Picture-in-Picture (PiP) State & Constants
     private static final String ACTION_PIP_CONTROL = "com.vidora.player.PIP_CONTROL";
     private static final String EXTRA_PIP_ACTION = "pip_action";
@@ -177,17 +200,31 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     private boolean isPlayerActive = false;
+    private volatile boolean isHostPaused = false;
     private boolean isDecoderSwitching = false;
     private long decoderSwitchTargetPositionMs = -1;
     private long lastSafePlaybackDurationMs = 0;
+    private long lastSentStatePosMs = -1L;
+    private long lastSentStateDurMs = -1L;
+    private boolean lastSentStatePlaying = false;
+    private int lastSentStatePlaybackState = -1;
+    private float lastSentStateVolume = -1f;
+    private float lastSentStatePlaybackRate = -1f;
+    private boolean lastSentStateLoop = false;
     private ImageView freezeFrameOverlay = null;
     private BroadcastReceiver pipReceiver = null;
     private int lastBoundsLeft = 0;
     private int lastBoundsTop = 0;
     private int lastBoundsWidth = 0;
     private int lastBoundsHeight = 0;
-    // Current video presentation rotation (0, 90, 180, 270 degrees)
+    private View.OnLayoutChangeListener pipExitLayoutListener = null;
+    // Current video presentation rotation (0, 90, 180, 270 degrees) and scale
     private int currentVideoRotation = 0;
+    private float currentVideoScale = 1.0f;
+
+    public boolean isPlayerActive() {
+        return isPlayerActive;
+    }
 
     @Override
     public void load() {
@@ -261,7 +298,13 @@ public class Media3PlayerPlugin extends Plugin {
                 if (PIP_ACTION_PLAY.equals(action)) {
                     runOnPlayerThread(() -> {
                         if (player != null) {
+                            isHostPaused = false;
+                            if (player.getPlaybackState() == Player.STATE_ENDED) {
+                                player.seekTo(0);
+                            }
                             player.play();
+                            startPositionUpdates();
+                            sendState(true);
                             updatePictureInPictureParams();
                         }
                     });
@@ -269,6 +312,7 @@ public class Media3PlayerPlugin extends Plugin {
                     runOnPlayerThread(() -> {
                         if (player != null) {
                             player.pause();
+                            sendState(true);
                             updatePictureInPictureParams();
                         }
                     });
@@ -326,22 +370,30 @@ public class Media3PlayerPlugin extends Plugin {
     private final Runnable positionUpdater = new Runnable() {
         @Override
         public void run() {
-            if (player != null) {
-                if (!isSeekingActive) {
-                    long cur = player.getCurrentPosition();
-                    if (!isDecoderSwitching) {
-                        if (cur > 0) {
-                            lastSafePlaybackPositionMs = cur;
-                        }
-                        sendState();
-                    } else if (decoderSwitchTargetPositionMs > 0 && cur >= decoderSwitchTargetPositionMs - 500) {
+            if (player == null) return;
+            Activity act = getActivity();
+            boolean inPip = pictureInPicture || (act != null && act.isInPictureInPictureMode());
+            if (isHostPaused && !inPip) {
+                return;
+            }
+            boolean playing = player.isPlaying();
+            int pbState = player.getPlaybackState();
+            boolean shouldPoll = playing || pbState == Player.STATE_BUFFERING || isDecoderSwitching;
+
+            if (!isSeekingActive) {
+                long cur = player.getCurrentPosition();
+                if (!isDecoderSwitching) {
+                    if (cur > 0) {
                         lastSafePlaybackPositionMs = cur;
-                        sendState();
                     }
+                    sendState();
+                } else if (decoderSwitchTargetPositionMs > 0 && cur >= decoderSwitchTargetPositionMs - 500) {
+                    lastSafePlaybackPositionMs = cur;
+                    sendState();
                 }
-                if (playerHandler != null && player != null) {
-                    playerHandler.postDelayed(this, POSITION_INTERVAL);
-                }
+            }
+            if (shouldPoll && playerHandler != null && player != null) {
+                playerHandler.postDelayed(this, POSITION_INTERVAL);
             }
         }
     };
@@ -398,13 +450,25 @@ public class Media3PlayerPlugin extends Plugin {
             return;
         }
 
+        Double startPositionSec = call.getDouble("startPosition");
+        Boolean autoPlayParam = call.getBoolean("autoPlay", false);
+        final long startPositionMs = (startPositionSec != null && startPositionSec > 0)
+            ? Math.round(startPositionSec * 1000.0)
+            : 0L;
+        final boolean initialPlayWhenReady = Boolean.TRUE.equals(autoPlayParam);
+
         ensurePlayerThread();
         final Uri finalMediaUri = mediaUri;
         currentMediaUri = finalMediaUri;
         currentMediaFilePath = (filePath != null && !filePath.isEmpty()) ? filePath : null;
+        loadedMediaDurationMs = (duration != null && duration > 0) ? duration : 0L;
+        lastSafePlaybackDurationMs = loadedMediaDurationMs;
         recoveryAttempts = 0;
-        lastSafePlaybackPositionMs = 0;
+        lastSafePlaybackPositionMs = startPositionMs;
         isSeekingActive = false;
+        stallNudgeAttempts = 0;
+        stallPlayerRebuildAttempts = 0;
+        lastWatchdogBufferedPosMs = -1;
         isPlayerActive = true;
 
         playerHandler.post(() -> {
@@ -418,7 +482,7 @@ public class Media3PlayerPlugin extends Plugin {
                         size != null ? size : 0
                     );
                 }
-                createPlayer(finalMediaUri);
+                createPlayer(finalMediaUri, startPositionMs, initialPlayWhenReady);
                 updatePictureInPictureParams();
 
                 JSObject result = new JSObject();
@@ -510,9 +574,6 @@ public class Media3PlayerPlugin extends Plugin {
                 return decoders;
             });
         } else if ("HW+".equalsIgnoreCase(currentDecoderMode)) {
-            try {
-                renderersFactory.forceEnableMediaCodecAsynchronousQueueing();
-            } catch (Exception ignored) {}
             // HW+ mode: Hardware first with FFmpeg fallback if hardware decoder fails on 10-bit HEVC
             renderersFactory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
             renderersFactory.setMediaCodecSelector((mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
@@ -537,7 +598,7 @@ public class Media3PlayerPlugin extends Plugin {
                 return decoders;
             });
         } else {
-            // Default HW mode: Hardware-accelerated with software fallback (c2.android.hevc.decoder)
+            // Default HW mode: keep synchronous MediaCodec queueing on TextureView so seek flushes never stall output buffers
             renderersFactory.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
             renderersFactory.setMediaCodecSelector((mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
                 List<MediaCodecInfo> decoders = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
@@ -559,10 +620,19 @@ public class Media3PlayerPlugin extends Plugin {
             });
         }
 
-        // 2. Comprehensive Extractor Factory for All Containers (True Keyframe Index Seeking & Secondary SeekHead Support)
+        // 2. Comprehensive Extractor Factory for All Containers (True Keyframe Index Seeking & Large-File Support)
         DefaultExtractorsFactory defaultExtractorsFactory = new DefaultExtractorsFactory()
-            .setConstantBitrateSeekingEnabled(false)
-            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS);
+            .setConstantBitrateSeekingEnabled(true)
+            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+            .setFragmentedMp4ExtractorFlags(
+                FragmentedMp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS
+                | FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX
+            )
+            .setTsExtractorFlags(
+                DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
+                | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+            )
+            .setTsExtractorTimestampSearchBytes(600 * 1024);
 
         ExtractorsFactory extractorsFactory = new ExtractorsFactory() {
             @Override
@@ -603,20 +673,21 @@ public class Media3PlayerPlugin extends Plugin {
             .build();
         trackSelector.setParameters(parameters);
 
-        // 4. Tuned Load Control & Segment Allocator for Smooth 4K Scrubbing & Playback.
-        // 128KB block size handles 4K HEVC bitrates (can peak at 80+ Mbps) without excessive
-        // GC pressure compared to the default 64KB block size.
-        DefaultAllocator allocator = new DefaultAllocator(true, 128 * 1024);
+        // 4. Memory-Bounded Load Control for Large 4K/MKV Drag-Seeking & Playback.
+        // Uses 64KB allocator segments and enforces the 48MB byte cap cleanly (prioritizeTimeOverSizeThresholds=false)
+        // while keeping 400ms/500ms playback start/rebuffer thresholds so high-bitrate seeks never OOM or deadlock.
+        DefaultAllocator allocator = new DefaultAllocator(true, 64 * 1024);
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
             .setAllocator(allocator)
             .setBufferDurationsMs(
-                15000, // Min buffer: 15s (prevents starvation on high bitrate 4K/MKV)
-                60000, // Max buffer: 60s (larger headroom for 4K to prevent rebuffering mid-scene)
-                1000,  // Playback start buffer: 1.0s (responsive time-to-first-frame for local media)
-                2500   // Rebuffer threshold: 2.5s
+                2000, // Min buffer: 2.0s
+                6000, // Max buffer: 6.0s
+                400,  // Playback start buffer: 0.4s
+                500   // Rebuffer threshold: 0.5s (quick recovery after drag-seeks)
             )
+            .setTargetBufferBytes(48 * 1024 * 1024) // Strict 48 MB RAM cap prevents OOM crashes on large files
             .setPrioritizeTimeOverSizeThresholds(false)
-            .setBackBuffer(5000, false) // 5s back buffer for 4K seeks (prevents re-download on back-seek)
+            .setBackBuffer(1000, false) // 1s back buffer
             .build();
 
         // 5. Robust Universal DataSource with ContentResolver support
@@ -640,16 +711,23 @@ public class Media3PlayerPlugin extends Plugin {
         player.setAudioAttributes(audioAttributes, true);
 
         if (playerView != null) {
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                playerView.setPlayer(player);
-                playerView.setVisibility(View.VISIBLE);
-            } else {
-                getActivity().runOnUiThread(() -> {
-                    if (playerView != null) {
-                        playerView.setPlayer(player);
+            Runnable attachAndApply = () -> {
+                if (playerView != null) {
+                    playerView.setPlayer(player);
+                    Activity act = getActivity();
+                    if (pictureInPicture || (act != null && act.isInPictureInPictureMode())) {
+                        if (playerView.getParent() instanceof ViewGroup) {
+                            applyPipPlayerViewLayout((ViewGroup) playerView.getParent());
+                        }
+                    } else {
                         playerView.setVisibility(View.VISIBLE);
                     }
-                });
+                }
+            };
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                attachAndApply.run();
+            } else if (getActivity() != null) {
+                getActivity().runOnUiThread(attachAndApply);
             }
         }
 
@@ -679,6 +757,9 @@ public class Media3PlayerPlugin extends Plugin {
             public void onRenderedFirstFrame() {
                 hideFreezeFrameOverlay();
                 recoveryAttempts = 0;
+                stallNudgeAttempts = 0;
+                stallPlayerRebuildAttempts = 0;
+                lastWatchdogBufferedPosMs = -1;
                 if (isDecoderSwitching) {
                     isDecoderSwitching = false;
                     decoderSwitchTargetPositionMs = -1;
@@ -700,9 +781,20 @@ public class Media3PlayerPlugin extends Plugin {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
                 if (playbackState == Player.STATE_ENDED) {
+                    cancelBufferingStallWatchdog();
+                    stallNudgeAttempts = 0;
+                    lastWatchdogBufferedPosMs = -1;
+                    stopPositionUpdates();
                     notifyListeners("ended", new JSObject());
                 } else if (playbackState == Player.STATE_READY) {
+                    cancelBufferingStallWatchdog();
                     recoveryAttempts = 0;
+                    stallNudgeAttempts = 0;
+                    stallPlayerRebuildAttempts = 0;
+                    lastWatchdogBufferedPosMs = -1;
+                    if (player != null) {
+                        player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
+                    }
                     // NOTE: During decoder switching, DO NOT hide overlay or clear isDecoderSwitching here!
                     // Wait for onRenderedFirstFrame() so the surface has drawn the target frame.
                     if (!isDecoderSwitching) {
@@ -710,17 +802,33 @@ public class Media3PlayerPlugin extends Plugin {
                         checkAndCompleteSeek();
                     }
                     emitMediaInfoChanged();
+                    if (player != null && player.isPlaying()) {
+                        startPositionUpdates();
+                    }
+                } else if (playbackState == Player.STATE_BUFFERING) {
+                    lastWatchdogBufferedPosMs = player != null ? player.getBufferedPosition() : -1;
+                    stallGraceCheckUsed = false;
+                    scheduleBufferingStallWatchdog();
+                    startPositionUpdates();
+                } else if (playbackState == Player.STATE_IDLE) {
+                    cancelBufferingStallWatchdog();
+                    stopPositionUpdates();
                 }
                 emitPlaybackStateChanged(playbackState);
-                sendState();
+                sendState(true);
                 updatePictureInPictureParams();
             }
 
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
                 wasPlayingBeforeError = isPlaying;
-                sendState();
+                sendState(true);
                 updatePictureInPictureParams();
+                if (isPlaying || isDecoderSwitching || (player != null && player.getPlaybackState() == Player.STATE_BUFFERING)) {
+                    startPositionUpdates();
+                } else {
+                    stopPositionUpdates();
+                }
             }
 
             @Override
@@ -887,6 +995,12 @@ public class Media3PlayerPlugin extends Plugin {
                 if (playerView != null) {
                     playerView.setVisibility(View.VISIBLE);
                 }
+
+                if (!isRotationLocked && activity != null) {
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+                    enableOrientationListener();
+                }
+
                 call.resolve();
             } catch (Exception error) {
                 Log.e(TAG, "Failed to attach PlayerView.", error);
@@ -1018,6 +1132,12 @@ public class Media3PlayerPlugin extends Plugin {
         ViewGroup parent = (ViewGroup) playerView.getParent();
         if (parent == null) return;
 
+        Activity act = getActivity();
+        if (pictureInPicture || (act != null && act.isInPictureInPictureMode())) {
+            applyPipPlayerViewLayout(parent);
+            return;
+        }
+
         // Allow the rotated PlayerView to draw outside its layout bounds without clipping
         parent.setClipChildren(false);
         parent.setClipToPadding(false);
@@ -1052,6 +1172,7 @@ public class Media3PlayerPlugin extends Plugin {
     @PluginMethod
     public void detachView(PluginCall call) {
         getActivity().runOnUiThread(() -> {
+            detachPipExitLayoutListener(getActivity());
             if (freezeFrameOverlay != null && freezeFrameOverlay.getParent() instanceof ViewGroup) {
                 ((ViewGroup) freezeFrameOverlay.getParent()).removeView(freezeFrameOverlay);
             }
@@ -1067,13 +1188,19 @@ public class Media3PlayerPlugin extends Plugin {
             playerView = null;
             rootContainer = null;
             currentVideoRotation = 0;
+            currentVideoScale = 1.0f;
+            pictureInPicture = false;
             isPlayerActive = false;
             updatePictureInPictureParams();
 
             getBridge().getWebView().setBackgroundColor(Color.TRANSPARENT);
 
+            disableOrientationListener();
+            isRotationLocked = false;
+
             Activity activity = getActivity();
             if (activity != null) {
+                activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                 Window window = activity.getWindow();
                 if (window != null) {
                     WindowInsetsControllerCompat insetsController =
@@ -1123,8 +1250,11 @@ public class Media3PlayerPlugin extends Plugin {
                 call.reject("Player is not initialized.");
                 return;
             }
+            stopPositionUpdates();
             player.stop();
             isPlayerActive = false;
+            lastSentStatePosMs = -1L;
+            lastSentStatePlaybackState = -1;
             updatePictureInPictureParams();
             call.resolve();
         });
@@ -1149,10 +1279,11 @@ public class Media3PlayerPlugin extends Plugin {
             }
 
             long dur = player.getDuration();
+            long effectiveDur = dur > 0 ? dur : loadedMediaDurationMs;
             long targetMs = (long) Math.round(posSec * 1000.0);
 
-            if (dur > 0) {
-                targetMs = Math.max(0, Math.min(dur, targetMs));
+            if (effectiveDur > 0) {
+                targetMs = Math.max(0, Math.min(effectiveDur, targetMs));
             } else {
                 targetMs = Math.max(0, targetMs);
             }
@@ -1160,24 +1291,35 @@ public class Media3PlayerPlugin extends Plugin {
             currentSeekId = seekId;
             pendingSeekTargetMs = targetMs;
             isSeekingActive = true;
+            stallNudgeAttempts = 0;
+            stallPlayerRebuildAttempts = 0;
+            lastWatchdogBufferedPosMs = -1;
 
-            Log.d("VIDORA_SEEK", "Seek request id=" + seekId + " target=" + targetMs + "ms (dur=" + dur + "ms, isSeekable=" + player.isCurrentMediaItemSeekable() + ")");
+            Log.d("VIDORA_SEEK", "Seek request id=" + seekId + " target=" + targetMs + "ms (dur=" + effectiveDur + "ms, isSeekable=" + player.isCurrentMediaItemSeekable() + ")");
 
             JSObject startData = new JSObject();
             startData.put("seekId", seekId);
             startData.put("targetPosition", targetMs / 1000.0);
             notifyListeners("playbackSeekStarted", startData);
 
+            if (player.getPlaybackState() == Player.STATE_IDLE) {
+                player.prepare();
+            }
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
             player.seekTo(targetMs);
 
-            // Watchdog fallback: in case onRenderedFirstFrame or discontinuity is delayed or skipped
+            // Watchdog fallback: cancel any previous timer so rapid drag-seeks only track the latest seekId
             final long watchdogSeekId = seekId;
             if (playerHandler != null) {
-                playerHandler.postDelayed(() -> {
+                if (seekWatchdogRunnable != null) {
+                    playerHandler.removeCallbacks(seekWatchdogRunnable);
+                }
+                seekWatchdogRunnable = () -> {
                     if (isSeekingActive && currentSeekId == watchdogSeekId) {
                         checkAndCompleteSeek();
                     }
-                }, 1000L);
+                };
+                playerHandler.postDelayed(seekWatchdogRunnable, 5000L);
             }
 
             JSObject res = new JSObject();
@@ -1404,6 +1546,10 @@ public class Media3PlayerPlugin extends Plugin {
             call.resolve();
             return;
         }
+        if (pictureInPicture || activity.isInPictureInPictureMode()) {
+            call.resolve();
+            return;
+        }
         activity.runOnUiThread(() -> {
             try {
                 Window window = activity.getWindow();
@@ -1460,29 +1606,52 @@ public class Media3PlayerPlugin extends Plugin {
     private Rational getClampedVideoAspectRatio() {
         int width = 16;
         int height = 9;
+        float pixelRatio = 1.0f;
+        int unappliedRot = 0;
 
         if (player != null) {
             VideoSize videoSize = player.getVideoSize();
             if (videoSize.width > 0 && videoSize.height > 0) {
                 width = videoSize.width;
                 height = videoSize.height;
+                pixelRatio = videoSize.pixelWidthHeightRatio > 0f ? videoSize.pixelWidthHeightRatio : 1.0f;
+                unappliedRot = ((videoSize.unappliedRotationDegrees % 360) + 360) % 360;
+            } else {
+                Format videoFormat = player.getVideoFormat();
+                if (videoFormat != null && videoFormat.width > 0 && videoFormat.height > 0) {
+                    width = videoFormat.width;
+                    height = videoFormat.height;
+                    pixelRatio = videoFormat.pixelWidthHeightRatio > 0f ? videoFormat.pixelWidthHeightRatio : 1.0f;
+                    unappliedRot = videoFormat.rotationDegrees != Format.NO_VALUE
+                        ? ((videoFormat.rotationDegrees % 360) + 360) % 360
+                        : 0;
+                }
             }
         }
 
-        float ratio = (float) width / (float) height;
-        final float minRatio = 1f / 2.39f; // ~0.41841f
-        final float maxRatio = 2.39f;
+        int displayWidth = Math.max(1, Math.round(width * pixelRatio));
+        int displayHeight = Math.max(1, height);
+
+        if (unappliedRot == 90 || unappliedRot == 270) {
+            int tmp = displayWidth;
+            displayWidth = displayHeight;
+            displayHeight = tmp;
+        }
+
+        float ratio = (float) displayWidth / (float) displayHeight;
+        final float minRatio = 100f / 239f; // Android PiP minimum (~0.41841f)
+        final float maxRatio = 239f / 100f; // Android PiP maximum (2.39f)
 
         if (ratio > maxRatio) {
             return new Rational(239, 100);
         } else if (ratio < minRatio) {
             return new Rational(100, 239);
         } else {
-            int gcd = getGcd(width, height);
+            int gcd = getGcd(displayWidth, displayHeight);
             if (gcd > 0) {
-                return new Rational(width / gcd, height / gcd);
+                return new Rational(displayWidth / gcd, displayHeight / gcd);
             }
-            return new Rational(width, height);
+            return new Rational(displayWidth, displayHeight);
         }
     }
 
@@ -1564,12 +1733,28 @@ public class Media3PlayerPlugin extends Plugin {
         Activity activity = getActivity();
         boolean inPip = activity != null && activity.isInPictureInPictureMode();
 
-        // Only set sourceRectHint when NOT already inside PiP
-        if (!inPip && playerView != null && playerView.isAttachedToWindow() && playerView.getWidth() > 0 && playerView.getHeight() > 0) {
+        // Compute centered video content rect matching PiP aspectRatio for smooth transition alignment
+        if (!inPip && currentVideoRotation == 0 && playerView != null && playerView.isAttachedToWindow() && playerView.getWidth() > 0 && playerView.getHeight() > 0) {
             Rect sourceRect = new Rect();
-            playerView.getGlobalVisibleRect(sourceRect);
-            if (!sourceRect.isEmpty()) {
-                builder.setSourceRectHint(sourceRect);
+            if (playerView.getGlobalVisibleRect(sourceRect) && !sourceRect.isEmpty() && aspectRatio != null && aspectRatio.getDenominator() > 0) {
+                float targetRatio = aspectRatio.floatValue();
+                int rectW = sourceRect.width();
+                int rectH = sourceRect.height();
+                if (rectW > 0 && rectH > 0) {
+                    float viewRatio = (float) rectW / (float) rectH;
+                    if (viewRatio > targetRatio) {
+                        int fittedW = Math.max(1, Math.round(rectH * targetRatio));
+                        int dx = (rectW - fittedW) / 2;
+                        sourceRect.left += dx;
+                        sourceRect.right = sourceRect.left + fittedW;
+                    } else if (viewRatio < targetRatio) {
+                        int fittedH = Math.max(1, Math.round(rectW / targetRatio));
+                        int dy = (rectH - fittedH) / 2;
+                        sourceRect.top += dy;
+                        sourceRect.bottom = sourceRect.top + fittedH;
+                    }
+                    builder.setSourceRectHint(sourceRect);
+                }
             }
         }
 
@@ -1584,6 +1769,34 @@ public class Media3PlayerPlugin extends Plugin {
         }
 
         return builder.build();
+    }
+
+    private void applyPipPlayerViewLayout(ViewGroup parent) {
+        if (playerView == null || parent == null) return;
+        parent.setClipChildren(true);
+        parent.setClipToPadding(true);
+
+        ViewGroup.LayoutParams p = createLayoutParams(
+            parent, 0, 0, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        );
+        if (p instanceof FrameLayout.LayoutParams) {
+            ((FrameLayout.LayoutParams) p).gravity = Gravity.CENTER;
+        } else if (p instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
+            ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) p).gravity = Gravity.CENTER;
+        }
+        playerView.setLayoutParams(p);
+        playerView.setPadding(0, 0, 0, 0);
+        playerView.setTranslationX(0f);
+        playerView.setTranslationY(0f);
+        playerView.setScaleX(1.0f);
+        playerView.setScaleY(1.0f);
+        playerView.setRotation(0f);
+        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        playerView.setVisibility(View.VISIBLE);
+        // Put PlayerView on top of WebView so video is 100% visible,
+        // while keeping WebView alive and active behind it for JS event delivery
+        playerView.bringToFront();
+        playerView.requestLayout();
     }
 
     private void updatePictureInPictureParams() {
@@ -1609,29 +1822,97 @@ public class Media3PlayerPlugin extends Plugin {
 
         activity.runOnUiThread(() -> {
             try {
+                detachPipExitLayoutListener(activity);
                 if (playerView != null && playerView.getParent() instanceof ViewGroup) {
                     ViewGroup parent = (ViewGroup) playerView.getParent();
                     if (isInPictureInPictureMode) {
-                        // In PiP mode, configure PlayerView to occupy the complete PiP window
-                        ViewGroup.LayoutParams p = createLayoutParams(parent, 0, 0, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-                        playerView.setLayoutParams(p);
-                        playerView.setScaleX(1.0f);
-                        playerView.setScaleY(1.0f);
-                        playerView.setVisibility(View.VISIBLE);
-                        // Put PlayerView on top of WebView so video is 100% visible,
-                        // while keeping WebView alive and active behind it for JS event delivery
-                        playerView.bringToFront();
-                        playerView.requestLayout();
+                        // In PiP mode, restore system brightness so tiny window doesn't override device display
+                        Window window = activity.getWindow();
+                        if (window != null) {
+                            WindowManager.LayoutParams layout = window.getAttributes();
+                            layout.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                            window.setAttributes(layout);
+                        }
+
+                        // In PiP mode, configure PlayerView to occupy the complete PiP window cleanly centered
+                        disableOrientationListener();
+                        applyPipPlayerViewLayout(parent);
+
+                        // Re-assert layout one frame later after Android completes PiP window transition
+                        parent.post(() -> {
+                            Activity act = getActivity();
+                            if (playerView != null && (pictureInPicture || (act != null && act.isInPictureInPictureMode()))) {
+                                applyPipPlayerViewLayout(parent);
+                            }
+                        });
                     } else {
-                        // Exiting PiP mode: restore PlayerView to stored bounds and bring WebView back to front
-                        playerView.setScaleX(1.0f);
-                        playerView.setScaleY(1.0f);
-                        updatePlayerViewLayout(lastBoundsLeft, lastBoundsTop, lastBoundsWidth, lastBoundsHeight);
+                        // Exiting PiP mode: restore PlayerView scale, resize mode, rotation, and fullscreen container bounds
+                        playerView.setScaleX(currentVideoScale);
+                        playerView.setScaleY(currentVideoScale);
+                        applyResizeMode();
+                        if (lastBoundsWidth > 0 && lastBoundsHeight > 0) {
+                            updatePlayerViewLayout(lastBoundsLeft, lastBoundsTop, lastBoundsWidth, lastBoundsHeight);
+                        }
                         if (getBridge() != null && getBridge().getWebView() != null) {
                             getBridge().getWebView().bringToFront();
                             getBridge().getWebView().setVisibility(View.VISIBLE);
                         }
+
+                        Window window = activity.getWindow();
+                        if (window != null) {
+                            View decorView = window.getDecorView();
+                            // Wait for actual non-PiP window resize completion instead of reading transitional decorView bounds
+                            pipExitLayoutListener = new View.OnLayoutChangeListener() {
+                                @Override
+                                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                                           int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                                    if (pictureInPicture || activity.isInPictureInPictureMode() || playerView == null || !isPlayerActive) {
+                                        decorView.removeOnLayoutChangeListener(this);
+                                        if (pipExitLayoutListener == this) pipExitLayoutListener = null;
+                                        return;
+                                    }
+                                    int w = right - left;
+                                    int h = bottom - top;
+                                    if (w > 400 && h > 400) {
+                                        lastBoundsLeft = 0;
+                                        lastBoundsTop = 0;
+                                        lastBoundsWidth = w;
+                                        lastBoundsHeight = h;
+                                        updatePlayerViewLayout(0, 0, w, h);
+                                        applyResizeMode();
+                                        if (getBridge() != null && getBridge().getWebView() != null) {
+                                            getBridge().getWebView().bringToFront();
+                                        }
+                                        decorView.removeOnLayoutChangeListener(this);
+                                        if (pipExitLayoutListener == this) pipExitLayoutListener = null;
+                                    }
+                                }
+                            };
+                            decorView.addOnLayoutChangeListener(pipExitLayoutListener);
+                        }
+
+                        if (isPlayerActive) {
+                            if (!isRotationLocked) {
+                                activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+                                enableOrientationListener();
+                            }
+                        }
+
+                        // Restore customized screen brightness if active
+                        if (currentVideoBrightness >= 0.0f && window != null) {
+                            WindowManager.LayoutParams layout = window.getAttributes();
+                            layout.screenBrightness = currentVideoBrightness;
+                            window.setAttributes(layout);
+                        }
                     }
+                }
+
+                if (player != null && isPlayerActive && playerHandler != null && isInPictureInPictureMode) {
+                    playerHandler.post(() -> {
+                        if (player != null && (player.isPlaying() || player.getPlaybackState() == Player.STATE_BUFFERING)) {
+                            startPositionUpdates();
+                        }
+                    });
                 }
 
                 JSObject data = new JSObject();
@@ -1645,13 +1926,26 @@ public class Media3PlayerPlugin extends Plugin {
         });
     }
 
+    private void detachPipExitLayoutListener(Activity activity) {
+        if (activity == null || pipExitLayoutListener == null) return;
+        Window window = activity.getWindow();
+        if (window != null) {
+            window.getDecorView().removeOnLayoutChangeListener(pipExitLayoutListener);
+        }
+        pipExitLayoutListener = null;
+    }
+
     public void onUserLeaveHint() {
         Activity activity = getActivity();
         if (activity == null) return;
+        // Android 12+ (API 31+) seamlessly transitions into PiP via PictureInPictureParams.setAutoEnterEnabled(true).
+        // Calling enterPictureInPictureMode() manually here on API 31+ interrupts the system morph gesture.
+        if (AndroidCompatibility.supportsAutoEnterPiP(activity)) {
+            updatePictureInPictureParams();
+            return;
+        }
         if (canAutoEnterPiP()) {
-            activity.runOnUiThread(() -> {
-                enterPictureInPictureInternal(null);
-            });
+            activity.runOnUiThread(() -> enterPictureInPictureInternal(null));
         }
     }
 
@@ -1680,9 +1974,9 @@ public class Media3PlayerPlugin extends Plugin {
 
                 PictureInPictureParams params = buildPictureInPictureParams();
                 boolean success = activity.enterPictureInPictureMode(params);
-                pictureInPicture = success;
-                if (success) {
-                    onPictureInPictureModeChanged(true);
+                // Note: MainActivity.onPictureInPictureModeChanged(...) will fire once Android transitions the window.
+                if (!success) {
+                    pictureInPicture = false;
                 }
 
                 if (call != null) {
@@ -1749,6 +2043,7 @@ public class Media3PlayerPlugin extends Plugin {
                     return;
                 }
                 float s = (float) Math.max(0.5f, Math.min(5.0f, scale));
+                currentVideoScale = s;
                 playerView.setScaleX(s);
                 playerView.setScaleY(s);
             }
@@ -2366,14 +2661,274 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     // =========================================================
-    // SCREEN ORIENTATION
+    // SCREEN ORIENTATION & ROTATION LOCK
     // =========================================================
+
+    private boolean isSystemAutoRotateEnabled(Context context) {
+        if (context == null) return true;
+        try {
+            return Settings.System.getInt(
+                context.getContentResolver(),
+                Settings.System.ACCELEROMETER_ROTATION,
+                0
+            ) == 1;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private int lastSensorOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    private long lastSensorOrientationTime = 0;
+
+    private void setupOrientationListener() {
+        if (orientationEventListener != null) {
+            return;
+        }
+        Context context = getContext();
+        if (context == null) return;
+
+        try {
+            orientationEventListener = new OrientationEventListener(context, SensorManager.SENSOR_DELAY_NORMAL) {
+                @Override
+                public void onOrientationChanged(int orientation) {
+                    if (orientation == ORIENTATION_UNKNOWN) {
+                        return;
+                    }
+
+                    if (isRotationLocked) {
+                        return;
+                    }
+
+                    Activity activity = getActivity();
+                    if (activity == null || !isPlayerActive) {
+                        return;
+                    }
+
+                    // Map device physical rotation angle with hysteresis
+                    int targetOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+                    if (orientation >= 330 || orientation <= 30) {
+                        targetOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+                    } else if (orientation >= 240 && orientation <= 300) {
+                        targetOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+                    } else if (orientation >= 60 && orientation <= 120) {
+                        targetOrientation = ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
+                    } else if (orientation >= 150 && orientation <= 210) {
+                        targetOrientation = ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT;
+                    }
+
+                    if (targetOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+                        long now = System.currentTimeMillis();
+                        if (targetOrientation != lastSensorOrientation && (now - lastSensorOrientationTime) > 300) {
+                            lastSensorOrientation = targetOrientation;
+                            lastSensorOrientationTime = now;
+                            final int finalOrientation = targetOrientation;
+                            activity.runOnUiThread(() -> {
+                                try {
+                                    if (!isRotationLocked && isPlayerActive) {
+                                        activity.setRequestedOrientation(finalOrientation);
+                                    }
+                                } catch (Exception ignored) {}
+                            });
+                        }
+                    }
+                }
+            };
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to setup orientation listener: " + e.getMessage());
+        }
+    }
+
+    private void enableOrientationListener() {
+        try {
+            setupOrientationListener();
+            if (orientationEventListener != null && orientationEventListener.canDetectOrientation()) {
+                orientationEventListener.enable();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to enable orientation listener: " + e.getMessage());
+        }
+    }
+
+    private void disableOrientationListener() {
+        try {
+            if (orientationEventListener != null) {
+                orientationEventListener.disable();
+            }
+        } catch (Exception ignored) {}
+    }
 
     @PluginMethod
     public void setOrientation(PluginCall call) {
-        // No-op for Android 16 / large-screen compliance:
-        // Orientation restrictions are removed so the window and device naturally adapt.
-        call.resolve();
+        String orientation = call.getString("orientation", "unspecified");
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+
+        activity.runOnUiThread(() -> {
+            try {
+                if ("unspecified".equalsIgnoreCase(orientation) || "reset".equalsIgnoreCase(orientation)) {
+                    isRotationLocked = false;
+                    disableOrientationListener();
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                } else if ("sensor".equalsIgnoreCase(orientation) || "auto".equalsIgnoreCase(orientation) || "unlocked".equalsIgnoreCase(orientation)) {
+                    isRotationLocked = false;
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+                    enableOrientationListener();
+                } else if ("portrait".equalsIgnoreCase(orientation)) {
+                    isRotationLocked = true;
+                    disableOrientationListener();
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                } else if ("landscape".equalsIgnoreCase(orientation)) {
+                    isRotationLocked = true;
+                    disableOrientationListener();
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                } else if ("reverse_landscape".equalsIgnoreCase(orientation)) {
+                    isRotationLocked = true;
+                    disableOrientationListener();
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE);
+                } else if ("lock".equalsIgnoreCase(orientation) || "locked".equalsIgnoreCase(orientation)) {
+                    isRotationLocked = true;
+                    disableOrientationListener();
+                    int displayRotation = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && activity.getDisplay() != null)
+                        ? activity.getDisplay().getRotation()
+                        : activity.getWindowManager().getDefaultDisplay().getRotation();
+                    int configOrientation = activity.getResources().getConfiguration().orientation;
+                    int targetOrientation;
+                    if (configOrientation == Configuration.ORIENTATION_LANDSCAPE) {
+                        targetOrientation = (displayRotation == Surface.ROTATION_270)
+                            ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                            : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+                    } else {
+                        targetOrientation = (displayRotation == Surface.ROTATION_180)
+                            ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                            : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+                    }
+                    activity.setRequestedOrientation(targetOrientation);
+                }
+                call.resolve();
+            } catch (Exception e) {
+                Log.w(TAG, "setOrientation error: " + e.getMessage());
+                call.reject("Failed to set orientation: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void setRotationLock(PluginCall call) {
+        Boolean locked = call.getBoolean("locked", true);
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity not available");
+            return;
+        }
+
+        activity.runOnUiThread(() -> {
+            try {
+                if (Boolean.TRUE.equals(locked)) {
+                    isRotationLocked = true;
+                    disableOrientationListener();
+
+                    int displayRotation = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && activity.getDisplay() != null)
+                        ? activity.getDisplay().getRotation()
+                        : activity.getWindowManager().getDefaultDisplay().getRotation();
+                    int configOrientation = activity.getResources().getConfiguration().orientation;
+
+                    int targetOrientation;
+                    if (configOrientation == Configuration.ORIENTATION_LANDSCAPE) {
+                        targetOrientation = (displayRotation == Surface.ROTATION_270)
+                            ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                            : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+                    } else {
+                        targetOrientation = (displayRotation == Surface.ROTATION_180)
+                            ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                            : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+                    }
+
+                    activity.setRequestedOrientation(targetOrientation);
+
+                    JSObject ret = new JSObject();
+                    ret.put("locked", true);
+                    ret.put("orientation", configOrientation == Configuration.ORIENTATION_LANDSCAPE ? "landscape" : "portrait");
+                    ret.put("rotation", displayRotation);
+                    call.resolve(ret);
+                } else {
+                    isRotationLocked = false;
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+                    enableOrientationListener();
+
+                    JSObject ret = new JSObject();
+                    ret.put("locked", false);
+                    call.resolve(ret);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "setRotationLock error: " + e.getMessage());
+                call.reject("Failed to set rotation lock: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getOrientationStatus(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Activity not available");
+            return;
+        }
+
+        activity.runOnUiThread(() -> {
+            try {
+                int displayRotation = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && activity.getDisplay() != null)
+                    ? activity.getDisplay().getRotation()
+                    : activity.getWindowManager().getDefaultDisplay().getRotation();
+                int configOrientation = activity.getResources().getConfiguration().orientation;
+                boolean autoRotate = isSystemAutoRotateEnabled(activity);
+
+                JSObject ret = new JSObject();
+                ret.put("locked", isRotationLocked);
+                ret.put("orientation", configOrientation == Configuration.ORIENTATION_LANDSCAPE ? "landscape" : "portrait");
+                ret.put("rotation", displayRotation);
+                ret.put("systemAutoRotateEnabled", autoRotate);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Failed to get orientation status: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @Override
+    public void handleOnConfigurationChanged(Configuration newConfig) {
+        super.handleOnConfigurationChanged(newConfig);
+        Activity activity = getActivity();
+        if (activity == null || playerView == null || !isPlayerActive) {
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                if (pictureInPicture || activity.isInPictureInPictureMode()) {
+                    if (playerView != null && playerView.getParent() instanceof ViewGroup) {
+                        applyPipPlayerViewLayout((ViewGroup) playerView.getParent());
+                    }
+                    return;
+                }
+                View decorView = activity.getWindow().getDecorView();
+                decorView.post(() -> {
+                    if (pictureInPicture || activity.isInPictureInPictureMode() || playerView == null || !isPlayerActive) {
+                        return;
+                    }
+                    int w = decorView.getWidth();
+                    int h = decorView.getHeight();
+                    if (w > 0 && h > 0) {
+                        lastBoundsLeft = 0;
+                        lastBoundsTop = 0;
+                        lastBoundsWidth = w;
+                        lastBoundsHeight = h;
+                        updatePlayerViewLayout(0, 0, w, h);
+                    }
+                });
+            } catch (Exception ignored) {}
+        });
     }
 
     // =========================================================
@@ -2956,8 +3511,38 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     private void sendState() {
+        sendState(false);
+    }
+
+    private void sendState(boolean force) {
         if (player == null) return;
         JSObject state = createState();
+        long pos = state.optLong("position", 0L);
+        long dur = state.optLong("duration", 0L);
+        boolean playing = state.optBoolean("isPlaying", false);
+        int pbState = state.optInt("playbackState", -1);
+        float vol = (float) state.optDouble("volume", currentVolume);
+        boolean loop = state.optBoolean("loop", loopEnabled);
+        float rate = (float) state.optDouble("playbackRate", currentPlaybackRate);
+
+        if (!force
+            && pos == lastSentStatePosMs
+            && dur == lastSentStateDurMs
+            && playing == lastSentStatePlaying
+            && pbState == lastSentStatePlaybackState
+            && Float.compare(vol, lastSentStateVolume) == 0
+            && loop == lastSentStateLoop
+            && Float.compare(rate, lastSentStatePlaybackRate) == 0) {
+            return;
+        }
+
+        lastSentStatePosMs = pos;
+        lastSentStateDurMs = dur;
+        lastSentStatePlaying = playing;
+        lastSentStatePlaybackState = pbState;
+        lastSentStateVolume = vol;
+        lastSentStateLoop = loop;
+        lastSentStatePlaybackRate = rate;
         notifyListeners("state", state);
     }
 
@@ -2974,6 +3559,89 @@ public class Media3PlayerPlugin extends Plugin {
             data.put("duration", dur > 0 ? dur / 1000.0 : 0);
             notifyListeners("playbackSeekCompleted", data);
             sendState();
+        }
+    }
+
+    private void scheduleBufferingStallWatchdog() {
+        cancelBufferingStallWatchdog();
+        if (playerHandler == null || player == null) return;
+        bufferingStallRunnable = () -> {
+            if (player == null || !isPlayerActive || player.getPlaybackState() != Player.STATE_BUFFERING) {
+                return;
+            }
+            if (!player.getPlayWhenReady()) {
+                return;
+            }
+            long bufferedPos = player.getBufferedPosition();
+            if (bufferedPos > lastWatchdogBufferedPosMs) {
+                // Seek/demux is actively progressing through large file; never abort an in-flight seek.
+                lastWatchdogBufferedPosMs = bufferedPos;
+                stallGraceCheckUsed = false;
+                if (playerHandler != null) {
+                    playerHandler.postDelayed(bufferingStallRunnable, BUFFERING_STALL_CHECK_MS);
+                }
+                return;
+            }
+            if (player.isLoading() && !stallGraceCheckUsed) {
+                // Extractor is actively reading data from disk/Cues/GOP; allow one extra grace window.
+                stallGraceCheckUsed = true;
+                if (playerHandler != null) {
+                    playerHandler.postDelayed(bufferingStallRunnable, BUFFERING_STALL_CHECK_MS);
+                }
+                return;
+            }
+
+            long target = (pendingSeekTargetMs >= 0 && isSeekingActive)
+                ? pendingSeekTargetMs
+                : Math.max(0, player.getCurrentPosition());
+
+            if (stallNudgeAttempts < MAX_STALL_NUDGE_ATTEMPTS) {
+                stallNudgeAttempts++;
+                stallGraceCheckUsed = false;
+                Log.w("VIDORA_SEEK", "Buffering stall detected at " + bufferedPos + "ms. Snapping to PREVIOUS_SYNC at " + target + "ms...");
+                try {
+                    player.setSeekParameters(SeekParameters.PREVIOUS_SYNC);
+                    player.seekTo(target);
+                    player.play();
+                } catch (Exception e) {
+                    Log.w("VIDORA_SEEK", "Stall recovery nudge error: " + e.getMessage());
+                }
+                if (playerHandler != null) {
+                    playerHandler.postDelayed(bufferingStallRunnable, BUFFERING_STALL_CHECK_MS);
+                }
+            } else if (stallPlayerRebuildAttempts < 1 && currentMediaUri != null) {
+                stallPlayerRebuildAttempts++;
+                String prevMode = currentDecoderMode;
+                if ("HW".equalsIgnoreCase(currentDecoderMode)) {
+                    currentDecoderMode = "SW";
+                }
+                Log.w("VIDORA_SEEK", "Stall persisted after keyframe nudge; rebuilding player at " + target + "ms (" + prevMode + " -> " + currentDecoderMode + ")");
+                try {
+                    if (!currentDecoderMode.equalsIgnoreCase(prevMode)) {
+                        JSObject recoveringData = new JSObject();
+                        recoveringData.put("attempt", 1);
+                        recoveringData.put("maxAttempts", 1);
+                        recoveringData.put("decoderMode", currentDecoderMode);
+                        notifyListeners("playbackRecovering", recoveringData);
+                    }
+                    isSeekingActive = false;
+                    createPlayer(currentMediaUri, target, true);
+                    if (player != null) {
+                        player.setPlayWhenReady(true);
+                        player.play();
+                    }
+                } catch (Exception recError) {
+                    Log.e("VIDORA_SEEK", "Player rebuild after seek stall failed", recError);
+                }
+            }
+        };
+        playerHandler.postDelayed(bufferingStallRunnable, BUFFERING_STALL_CHECK_MS);
+    }
+
+    private void cancelBufferingStallWatchdog() {
+        if (playerHandler != null && bufferingStallRunnable != null) {
+            playerHandler.removeCallbacks(bufferingStallRunnable);
+            bufferingStallRunnable = null;
         }
     }
 
@@ -3185,6 +3853,17 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     private void releasePlayerInternal() {
+        stopPositionUpdates();
+        cancelBufferingStallWatchdog();
+        lastSentStatePosMs = -1L;
+        lastSentStatePlaybackState = -1;
+        if (playerHandler != null && seekWatchdogRunnable != null) {
+            playerHandler.removeCallbacks(seekWatchdogRunnable);
+            seekWatchdogRunnable = null;
+        }
+        if (playerView != null) {
+            playerView.setPlayer(null);
+        }
         if (player == null) return;
         try {
             player.stop();
@@ -3197,68 +3876,22 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     // =========================================================
-    // VIDEO FRAME BRIGHTNESS
+    // HARDWARE DISPLAY SCREEN BRIGHTNESS
     // =========================================================
 
     private void ensureVideoBrightnessOverlay() {
-        if (playerView == null) return;
-        Activity activity = getActivity();
-        if (activity == null) return;
-        activity.runOnUiThread(() -> {
-            try {
-                if (playerView == null) return;
-
-                View videoSurface = playerView.getVideoSurfaceView();
-                ViewGroup targetParent = null;
-                if (videoSurface != null && videoSurface.getParent() instanceof ViewGroup) {
-                    targetParent = (ViewGroup) videoSurface.getParent();
-                }
-                if (targetParent == null) {
-                    int contentFrameId = getContext().getResources().getIdentifier("exo_content_frame", "id", getContext().getPackageName());
-                    if (contentFrameId != 0) {
-                        targetParent = playerView.findViewById(contentFrameId);
-                    }
-                }
-                if (targetParent == null) {
-                    targetParent = playerView;
-                }
-
-                if (videoBrightnessOverlay != null && videoBrightnessOverlay.getParent() == targetParent) {
-                    applyVideoBrightness();
-                    return;
-                }
-
-                if (videoBrightnessOverlay == null) {
-                    videoBrightnessOverlay = new View(getContext());
-                    videoBrightnessOverlay.setBackgroundColor(Color.BLACK);
-                    videoBrightnessOverlay.setFocusable(false);
-                    videoBrightnessOverlay.setClickable(false);
-                } else if (videoBrightnessOverlay.getParent() instanceof ViewGroup) {
-                    ((ViewGroup) videoBrightnessOverlay.getParent()).removeView(videoBrightnessOverlay);
-                }
-
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                );
-                targetParent.addView(videoBrightnessOverlay, lp);
-                applyVideoBrightness();
-            } catch (Exception e) {
-                Log.w(TAG, "Failed to setup video brightness overlay: " + e.getMessage());
-            }
-        });
+        // Obsolete: Hardware screen brightness is controlled directly via WindowManager.LayoutParams.screenBrightness
+        if (videoBrightnessOverlay != null && videoBrightnessOverlay.getParent() instanceof ViewGroup) {
+            ((ViewGroup) videoBrightnessOverlay.getParent()).removeView(videoBrightnessOverlay);
+            videoBrightnessOverlay = null;
+        }
     }
 
     private void applyVideoBrightness() {
-        if (videoBrightnessOverlay == null) return;
-        float b = Math.max(0.01f, Math.min(1.0f, currentVideoBrightness));
-        float alpha = 1.0f - b;
-        if (alpha <= 0.001f) {
-            videoBrightnessOverlay.setVisibility(View.GONE);
-            videoBrightnessOverlay.setAlpha(0.0f);
-        } else {
-            videoBrightnessOverlay.setVisibility(View.VISIBLE);
-            videoBrightnessOverlay.setAlpha(alpha);
+        // Obsolete
+        if (videoBrightnessOverlay != null && videoBrightnessOverlay.getParent() instanceof ViewGroup) {
+            ((ViewGroup) videoBrightnessOverlay.getParent()).removeView(videoBrightnessOverlay);
+            videoBrightnessOverlay = null;
         }
     }
 
@@ -3269,7 +3902,8 @@ public class Media3PlayerPlugin extends Plugin {
             call.reject("Brightness value is required");
             return;
         }
-        currentVideoBrightness = (float) Math.max(0.01, Math.min(1.0, brightness));
+        float target = (float) Math.max(0.01, Math.min(1.0, brightness));
+        currentVideoBrightness = target;
         Activity activity = getActivity();
         if (activity == null) {
             call.reject("Activity is null");
@@ -3277,30 +3911,64 @@ public class Media3PlayerPlugin extends Plugin {
         }
         activity.runOnUiThread(() -> {
             try {
-                // Ensure physical display backlight is NEVER modified (preserve system brightness)
                 Window window = activity.getWindow();
                 if (window != null) {
                     WindowManager.LayoutParams layout = window.getAttributes();
-                    if (layout.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
-                        layout.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
-                        window.setAttributes(layout);
-                    }
+                    layout.screenBrightness = target;
+                    window.setAttributes(layout);
                 }
-                if (videoBrightnessOverlay == null || videoBrightnessOverlay.getParent() == null) {
-                    ensureVideoBrightnessOverlay();
-                } else {
-                    applyVideoBrightness();
+                if (videoBrightnessOverlay != null && videoBrightnessOverlay.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) videoBrightnessOverlay.getParent()).removeView(videoBrightnessOverlay);
+                    videoBrightnessOverlay = null;
                 }
                 call.resolve();
             } catch (Exception e) {
-                call.reject("Failed to set video brightness: " + e.getMessage());
+                call.reject("Failed to set screen brightness: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getScreenBrightness(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            JSObject ret = new JSObject();
+            ret.put("brightness", 0.5);
+            call.resolve(ret);
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                Window window = activity.getWindow();
+                float brightness = -1.0f;
+                if (window != null) {
+                    brightness = window.getAttributes().screenBrightness;
+                }
+                if (brightness < 0.0f) {
+                    try {
+                        int sysBrightness = Settings.System.getInt(
+                            activity.getContentResolver(),
+                            Settings.System.SCREEN_BRIGHTNESS
+                        );
+                        brightness = Math.max(0.01f, Math.min(1.0f, sysBrightness / 255.0f));
+                    } catch (Exception e) {
+                        brightness = 0.5f;
+                    }
+                }
+                JSObject ret = new JSObject();
+                ret.put("brightness", (double) brightness);
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject ret = new JSObject();
+                ret.put("brightness", 0.5);
+                call.resolve(ret);
             }
         });
     }
 
     @PluginMethod
     public void resetScreenBrightness(PluginCall call) {
-        currentVideoBrightness = 1.0f;
+        currentVideoBrightness = -1.0f;
         Activity activity = getActivity();
         if (activity == null) {
             call.resolve();
@@ -3314,10 +3982,13 @@ public class Media3PlayerPlugin extends Plugin {
                     layout.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
                     window.setAttributes(layout);
                 }
-                applyVideoBrightness();
+                if (videoBrightnessOverlay != null && videoBrightnessOverlay.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) videoBrightnessOverlay.getParent()).removeView(videoBrightnessOverlay);
+                    videoBrightnessOverlay = null;
+                }
                 call.resolve();
             } catch (Exception e) {
-                call.reject("Failed to reset video brightness: " + e.getMessage());
+                call.reject("Failed to reset screen brightness: " + e.getMessage());
             }
         });
     }
@@ -3325,21 +3996,73 @@ public class Media3PlayerPlugin extends Plugin {
     @Override
     public void handleOnResume() {
         super.handleOnResume();
+        isHostPaused = false;
         if (playerView != null) {
             playerView.setVisibility(View.VISIBLE);
+        }
+        if (isPlayerActive && !isRotationLocked) {
+            enableOrientationListener();
+        }
+        if (player != null && isPlayerActive && playerHandler != null) {
+            playerHandler.post(() -> {
+                if (player != null && (player.isPlaying() || player.getPlaybackState() == Player.STATE_BUFFERING || isDecoderSwitching)) {
+                    startPositionUpdates();
+                }
+            });
         }
     }
 
     @Override
     public void handleOnPause() {
         super.handleOnPause();
+        isHostPaused = true;
+        disableOrientationListener();
+        Activity act = getActivity();
+        boolean inPip = pictureInPicture || (act != null && act.isInPictureInPictureMode());
+        if (!inPip && playerHandler != null) {
+            playerHandler.post(this::stopPositionUpdates);
+        }
+    }
+
+    @Override
+    public void handleOnStop() {
+        super.handleOnStop();
+        Activity act = getActivity();
+        if (act != null && act.isChangingConfigurations()) {
+            return;
+        }
+        boolean inPip = act != null && act.isInPictureInPictureMode();
+        if (inPip) {
+            return;
+        }
+        // When Activity is genuinely stopped (including when user taps X / dismisses PiP window),
+        // pause active video playback immediately so audio does not continue playing in the background.
+        pictureInPicture = false;
+        isHostPaused = true;
+        if (playerHandler != null) {
+            playerHandler.post(() -> {
+                stopPositionUpdates();
+                if (player != null && (player.isPlaying() || player.getPlayWhenReady())) {
+                    player.pause();
+                    sendState(true);
+                    updatePictureInPictureParams();
+                }
+            });
+        }
     }
 
     @Override
     protected void handleOnDestroy() {
+        detachPipExitLayoutListener(getActivity());
+        disableOrientationListener();
+        orientationEventListener = null;
+        isRotationLocked = false;
         Activity activity = getActivity();
         if (activity != null) {
             activity.runOnUiThread(() -> {
+                try {
+                    activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                } catch (Exception ignored) {}
                 try {
                     Window window = activity.getWindow();
                     if (window != null) {

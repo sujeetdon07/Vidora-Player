@@ -2,6 +2,7 @@ import { Injectable, signal, computed, inject } from '@angular/core';
 import { Video } from '../models/video';
 import { LibraryService, VideoScanner } from './library';
 import { PlaylistService } from './playlist';
+import { MusicPlayerNative, MusicPlayerService, MusicTrack } from './music-player.service';
 import { Capacitor } from '@capacitor/core';
 
 export interface TrashedVideo {
@@ -10,6 +11,20 @@ export interface TrashedVideo {
   trashPath?: string;
   trashUri?: string;
   video: Video;
+  deletedAt: number;
+  expiresAt: number; // deletedAt + 30 days
+  originalFolder: string;
+  originalFolderPath?: string;
+  originalPath?: string;
+  originalUri?: string;
+}
+
+export interface TrashedAudio {
+  id: string;
+  trashId?: string;
+  trashPath?: string;
+  trashUri?: string;
+  track: MusicTrack;
   deletedAt: number;
   expiresAt: number; // deletedAt + 30 days
   originalFolder: string;
@@ -30,6 +45,7 @@ export interface TrashedFolder {
 
 const RECYCLE_BIN_STORAGE_KEY = 'vidora-player-recycle-bin';
 const LEGACY_RECYCLE_BIN_STORAGE_KEY = 'chaupal-player-recycle-bin';
+const AUDIO_RECYCLE_BIN_STORAGE_KEY = 'vidora-player-audio-recycle-bin';
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // 30 Days
 
 @Injectable({
@@ -38,10 +54,15 @@ const RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // 30 Days
 export class RecycleBinService {
   private readonly libraryService = inject(LibraryService);
   private readonly playlistService = inject(PlaylistService);
+  private readonly musicPlayerService = inject(MusicPlayerService);
 
   private readonly trashedSignal = signal<TrashedVideo[]>(this.loadFromStorage());
+  private readonly trashedAudiosSignal = signal<TrashedAudio[]>(this.loadAudiosFromStorage());
   readonly trashedVideos = this.trashedSignal.asReadonly();
   readonly trashedCount = computed(() => this.trashedSignal().length);
+  readonly trashedAudios = this.trashedAudiosSignal.asReadonly();
+  readonly trashedAudioCount = computed(() => this.trashedAudiosSignal().length);
+  readonly totalTrashedCount = computed(() => this.trashedSignal().length + this.trashedAudiosSignal().length);
 
   readonly trashedFolders = computed<TrashedFolder[]>(() => {
     const map = new Map<string, TrashedFolder>();
@@ -91,7 +112,7 @@ export class RecycleBinService {
   }
 
   // =========================================================
-  // STORAGE PERMISSION CHECKS (ALL FILES ACCESS ON ANDROID 11+)
+  // STORAGE PERMISSION CHECKS (COMPATIBILITY STUBS)
   // =========================================================
 
   async checkStorageAccess(): Promise<boolean> {
@@ -114,16 +135,6 @@ export class RecycleBinService {
   }
 
   async ensureStoragePermission(_actionDescription: string = 'delete and manage'): Promise<boolean> {
-    const has = await this.checkStorageAccess();
-    if (!has) {
-      const proceed = confirm(
-        'All Files Access (Manage Storage) permission is required to safely delete and manage video files on your device.\n\nOpen Settings to allow permission?'
-      );
-      if (proceed) {
-        await this.requestStorageAccess();
-      }
-      return false;
-    }
     return true;
   }
 
@@ -131,7 +142,7 @@ export class RecycleBinService {
   // RECYCLE BIN STATUS & QUERIES
   // =========================================================
 
-  getDaysRemaining(trashed: TrashedVideo): number {
+  getDaysRemaining(trashed: { expiresAt: number }): number {
     const diff = trashed.expiresAt - Date.now();
     return Math.max(0, Math.ceil(diff / (24 * 60 * 60 * 1000)));
   }
@@ -388,15 +399,169 @@ export class RecycleBinService {
   }
 
   async restoreAll(): Promise<number> {
-    const list = this.trashedSignal();
-    const count = list.length;
-    if (!count) return 0;
+    const videoList = this.trashedSignal();
+    const audioList = this.trashedAudiosSignal();
+    let restored = 0;
 
-    for (const item of list) {
-      await this.restoreVideo(item.id);
+    for (const item of videoList) {
+      if (await this.restoreVideo(item.id)) restored++;
+    }
+    for (const item of audioList) {
+      if (await this.restoreAudio(item.id)) restored++;
     }
 
-    return count;
+    return restored;
+  }
+
+  // =========================================================
+  // MUSIC / AUDIO RECYCLE BIN (30-DAY AUTO-PURGE + PERMANENT DELETE)
+  // =========================================================
+
+  async moveAudioToRecycleBin(track: MusicTrack): Promise<boolean> {
+    if (!track || !track.id) return false;
+
+    const now = Date.now();
+    let trashId: string | undefined;
+    let trashPath: string | undefined;
+    let trashUri: string | undefined;
+    let originalPath: string | undefined = track.path;
+    let originalUri: string | undefined = track.uri;
+    let originalFolderName = track.folderName || 'Music';
+    let originalFolderPath = track.folderPath;
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const res = await MusicPlayerNative.moveToTrash({
+          id: track.id,
+          uri: track.uri,
+          path: track.path,
+          fileName: track.fileName,
+          title: track.title,
+          folderName: track.folderName,
+          folderPath: track.folderPath,
+        });
+        if (!res || !res.success) {
+          return false;
+        }
+        trashId = res.trashId;
+        trashPath = res.trashPath;
+        trashUri = res.trashUri;
+        originalPath = res.originalPath || originalPath;
+        originalUri = res.originalUri || originalUri;
+        originalFolderName = res.originalFolderName || originalFolderName;
+        originalFolderPath = res.originalFolderPath || originalFolderPath;
+      } catch (err) {
+        console.warn('Failed to move audio file to Recycle Bin (.vidora_trash)', err);
+        return false;
+      }
+    }
+
+    const trashedTrackCopy: MusicTrack = {
+      ...track,
+      path: trashPath || track.path,
+      uri: trashUri || track.uri,
+    };
+
+    const trashed: TrashedAudio = {
+      id: track.id,
+      trashId,
+      trashPath,
+      trashUri,
+      track: trashedTrackCopy,
+      deletedAt: now,
+      expiresAt: now + RETENTION_MS,
+      originalFolder: originalFolderName,
+      originalFolderPath,
+      originalPath,
+      originalUri,
+    };
+
+    this.musicPlayerService.removeTrack(track.id);
+    this.trashedAudiosSignal.update((current) => [trashed, ...current.filter((t) => t.id !== track.id)]);
+    this.persistAudios();
+    return true;
+  }
+
+  async restoreAudio(id: string): Promise<MusicTrack | null> {
+    const item = this.trashedAudiosSignal().find((t) => t.id === id || t.track.id === id);
+    if (!item) return null;
+
+    let restoredId = item.track.id;
+    let restoredPath = item.originalPath || item.track.path;
+    let restoredUri = item.originalUri || item.track.uri;
+
+    if (Capacitor.isNativePlatform() && item.trashPath) {
+      try {
+        const res = await MusicPlayerNative.restoreFromTrash({
+          trashPath: item.trashPath,
+          originalFolderName: item.originalFolder,
+          title: item.track.title,
+        });
+        if (res && res.success) {
+          restoredId = res.restoredId || restoredId;
+          restoredPath = res.restoredPath || restoredPath;
+          restoredUri = res.restoredUri || restoredUri;
+        }
+      } catch (e) {
+        console.warn('Failed to restore physical audio file from device trash', e);
+        return null;
+      }
+    }
+
+    this.trashedAudiosSignal.update((current) =>
+      current.filter((t) => t.id !== item.id && t.track.id !== item.track.id)
+    );
+    this.persistAudios();
+
+    const restoredTrack: MusicTrack = {
+      ...item.track,
+      id: restoredId,
+      path: restoredPath,
+      uri: restoredUri,
+      folderName: item.originalFolder || item.track.folderName || 'Music',
+      folderPath: item.originalFolderPath || item.track.folderPath,
+    };
+
+    this.musicPlayerService.restoreTrack(restoredTrack);
+    return restoredTrack;
+  }
+
+  async permanentlyDeleteAudio(id: string, directTrack?: MusicTrack): Promise<boolean> {
+    const item = this.trashedAudiosSignal().find((t) => t.id === id || t.track.id === id);
+    const track = item ? item.track : directTrack || this.musicPlayerService.tracks().find((t) => t.id === id);
+    if (!track) return false;
+
+    const deleted = await this.deleteAudioFromDevice(track, item?.trashPath);
+    if (!deleted && Capacitor.isNativePlatform()) {
+      return false;
+    }
+
+    if (item) {
+      this.trashedAudiosSignal.update((current) =>
+        current.filter((t) => t.id !== item.id && t.track.id !== item.track.id)
+      );
+      this.persistAudios();
+    }
+
+    this.musicPlayerService.removeTrack(track.id);
+    return true;
+  }
+
+  private async deleteAudioFromDevice(track: MusicTrack, trashPath?: string): Promise<boolean> {
+    if (!track) return false;
+    if (!Capacitor.isNativePlatform()) return true;
+    try {
+      const path = trashPath || track.path;
+      const res = await MusicPlayerNative.deleteAudioFile({
+        id: track.id,
+        uri: track.uri,
+        path,
+      });
+      return !!(res && res.success && res.deleted);
+    } catch (e) {
+      console.warn('Failed to delete physical audio file on device', e);
+      return false;
+    }
   }
 
   async moveFolderToRecycleBin(folderName: string): Promise<number> {
@@ -560,7 +725,8 @@ export class RecycleBinService {
 
   async emptyRecycleBin(): Promise<number> {
     const list = this.trashedSignal();
-    const count = list.length;
+    const audioList = this.trashedAudiosSignal();
+    const count = list.length + audioList.length;
     if (!count) return 0;
 
     if (Capacitor.isNativePlatform()) {
@@ -576,28 +742,46 @@ export class RecycleBinService {
       for (const item of list) {
         await this.deleteFileFromDevice(item.video, item.trashPath);
       }
+      for (const item of audioList) {
+        await this.deleteAudioFromDevice(item.track, item.trashPath);
+      }
     }
 
     this.trashedSignal.set([]);
     this.persist();
+    this.trashedAudiosSignal.set([]);
+    this.persistAudios();
 
     return count;
   }
 
   async purgeExpired(): Promise<number> {
     const now = Date.now();
-    const expired = this.trashedSignal().filter((t) => now >= t.expiresAt);
-    if (!expired.length) return 0;
+    const expiredVideos = this.trashedSignal().filter((t) => now >= t.expiresAt);
+    const expiredAudios = this.trashedAudiosSignal().filter((t) => now >= t.expiresAt);
+    if (!expiredVideos.length && !expiredAudios.length) return 0;
 
-    const expiredIds = new Set(expired.map((t) => t.id));
-    this.trashedSignal.update((current) => current.filter((t) => !expiredIds.has(t.id)));
-    this.persist();
+    if (expiredVideos.length) {
+      const expiredIds = new Set(expiredVideos.map((t) => t.id));
+      this.trashedSignal.update((current) => current.filter((t) => !expiredIds.has(t.id)));
+      this.persist();
 
-    for (const item of expired) {
-      await this.deleteFileFromDevice(item.video, item.trashPath);
+      for (const item of expiredVideos) {
+        await this.deleteFileFromDevice(item.video, item.trashPath);
+      }
     }
 
-    return expired.length;
+    if (expiredAudios.length) {
+      const expiredAudioIds = new Set(expiredAudios.map((t) => t.id));
+      this.trashedAudiosSignal.update((current) => current.filter((t) => !expiredAudioIds.has(t.id)));
+      this.persistAudios();
+
+      for (const item of expiredAudios) {
+        await this.deleteAudioFromDevice(item.track, item.trashPath);
+      }
+    }
+
+    return expiredVideos.length + expiredAudios.length;
   }
 
   // =========================================================
@@ -641,6 +825,28 @@ export class RecycleBinService {
       localStorage.setItem(RECYCLE_BIN_STORAGE_KEY, JSON.stringify(this.trashedSignal()));
     } catch (e) {
       console.warn('RecycleBinService: Failed to save recycle bin', e);
+    }
+  }
+
+  private loadAudiosFromStorage(): TrashedAudio[] {
+    try {
+      if (typeof localStorage === 'undefined') return [];
+      const stored = localStorage.getItem(AUDIO_RECYCLE_BIN_STORAGE_KEY);
+      if (!stored) return [];
+      const parsed = JSON.parse(stored);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((t: any) => !!t && !!t.id && !!t.track);
+    } catch {
+      return [];
+    }
+  }
+
+  private persistAudios(): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(AUDIO_RECYCLE_BIN_STORAGE_KEY, JSON.stringify(this.trashedAudiosSignal()));
+    } catch (e) {
+      console.warn('RecycleBinService: Failed to save audio recycle bin', e);
     }
   }
 }

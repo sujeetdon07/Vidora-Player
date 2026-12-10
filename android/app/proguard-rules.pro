@@ -12,20 +12,43 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
+# Preserve source line information and runtime annotations/signatures
 -keepattributes SourceFile,LineNumberTable
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Capacitor native plugins and annotation keep rules
+# Preserve Capacitor plugin classes and public plugin methods
 -keep public class * extends com.getcapacitor.Plugin {
     public *;
 }
+
+-keepclassmembers class * extends com.getcapacitor.Plugin {
+    @com.getcapacitor.PluginMethod public *;
+    @com.getcapacitor.annotation.PermissionCallback public *;
+}
+
 -keep @interface com.getcapacitor.annotation.CapacitorPlugin { *; }
 -keep @interface com.getcapacitor.annotation.PluginMethod { *; }
 -keep @interface com.getcapacitor.annotation.Permission { *; }
 -keep @interface com.getcapacitor.annotation.PermissionCallback { *; }
 
-# Media3 extractors, codecs and format decoders
--keep class androidx.media3.exoplayer.** { *; }
+# Preserve WebView JavaScript interface methods (AdMobNativePlugin VidoraNativeAdBridge)
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# Preserve native/JNI method declarations
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
+
+# Preserve NextLib native/media components where required
+-keep class io.github.anilbeesetti.nextlib.** { *; }
+
+# Preserve Media3 Extractors (including custom PatchedMatroskaExtractor)
+-keep class androidx.media3.extractor.mkv.PatchedMatroskaExtractor { *; }
 -keep class androidx.media3.extractor.** { *; }
+
+# Suppress warnings for optional platform classes in R8 Full Mode
+-dontwarn android.media.metrics.**
+-dontwarn androidx.media3.**
 

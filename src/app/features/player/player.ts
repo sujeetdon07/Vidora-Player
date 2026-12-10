@@ -25,7 +25,7 @@ import { VideoStateService } from '../../core/services/video-state';
 import { SettingsService } from '../../core/services/settings';
 import { HistoryService } from '../../core/services/history';
 import { PlaylistService } from '../../core/services/playlist';
-import { SubtitleService, SubtitleCue } from '../../core/services/subtitle';
+import { SubtitleService, SubtitleCue, findSubtitleCueAt } from '../../core/services/subtitle';
 import { NavigationService } from '../../core/services/navigation';
 import { RecycleBinService } from '../../core/services/recycle-bin';
 import { ThemeService } from '../../core/services/theme';
@@ -35,6 +35,7 @@ import { VidoraIconComponent } from '../../shared/components/vidora-icon';
 import { AdMobService } from '../../core/services/admob';
 
 const CONTROLLER_AUTO_HIDE_MS = 2000;
+const GESTURE_TUTORIAL_KEY = 'vidora-gesture-tutorial-completed';
 
 export enum GestureState {
   IDLE = 'IDLE',
@@ -134,6 +135,7 @@ export class Player implements AfterViewInit, OnDestroy {
   readonly brightnessLevel = signal(1.0); // 0.1 min to 1.0 max
   // Presentation orientation: false = portrait, true = landscape (90° CW)
   readonly isLandscapePresentation = signal(false);
+  readonly isRotationLocked = signal(false);
   readonly zoomScale = signal(1.0);
   readonly videoScaling = signal<'fit' | 'center' | 'crop' | 'zoom' | 'stretch'>('fit');
 
@@ -212,6 +214,11 @@ export class Player implements AfterViewInit, OnDestroy {
   private isLongPressActive = false;
   private savedSpeedBeforeLongPress = 1.0;
 
+  // ── Gesture Tutorial ────────────────────────────────────────────────────────
+  readonly showGestureTutorial = signal(false);
+  readonly tutorialStep = signal(0);
+  readonly TUTORIAL_TOTAL_STEPS = 6;
+
   // Modals & Drawers
   readonly showResumePrompt = signal(false);
   readonly showAudioSelector = signal(false);
@@ -254,6 +261,7 @@ export class Player implements AfterViewInit, OnDestroy {
     return (
       this.isPausedByUser() &&
       !this.isPlaying() &&
+      !this.playerService.pictureInPicture() &&
       !this.userDismissedPauseAd() &&
       !this.isAnyMenuOpen() &&
       !this.isLocked()
@@ -337,6 +345,7 @@ export class Player implements AfterViewInit, OnDestroy {
   // Seeking visual tracking
   readonly isSliderDragging = signal(false);
   readonly sliderValue = signal(0);
+  private lastHistoryPersistTime = 0;
 
   // Subscriptions
   private endedSubscription: Subscription | null = null;
@@ -352,15 +361,14 @@ export class Player implements AfterViewInit, OnDestroy {
 
   protected readonly Math = Math;
 
-  // Subtitle cue calculated reactively
+  // Subtitle cue calculated reactively via O(log N) binary search over start times
   readonly currentSubtitleCue = computed(() => {
     const time = this.currentTime();
     const delay = this.subtitleDelay();
     const cues = this.subtitleCues();
     if (!cues.length) return null;
 
-    const matchTime = time + delay;
-    return cues.find((c) => matchTime >= c.start && matchTime <= c.end) || null;
+    return findSubtitleCueAt(cues, time + delay);
   });
 
   constructor() {
@@ -417,12 +425,16 @@ export class Player implements AfterViewInit, OnDestroy {
         }
       }
 
-      // Save progress to storage if playing
+      // Save progress to storage if playing (throttled to reduce main-thread JSON serialization)
       if (video && pos > 0 && dur > 0 && this.isPlaying() && !this.isSliderDragging()) {
-        if (this.settings().resumePlayback) {
-          this.historyService.saveProgress(video, pos, dur);
+        const now = Date.now();
+        if (now - this.lastHistoryPersistTime >= 2000) {
+          this.lastHistoryPersistTime = now;
+          if (this.settings().resumePlayback) {
+            this.historyService.saveProgress(video, pos, dur);
+          }
+          this.videoState.updateSessionPosition(pos);
         }
-        this.videoState.updateSessionPosition(pos);
       }
     });
 
@@ -460,8 +472,25 @@ export class Player implements AfterViewInit, OnDestroy {
       }
     });
 
+    // Keep PiP transitions crisp: hide overlays when entering PiP, restore controls briefly on expand
+    let prevInPip = this.playerService.pictureInPicture();
+    effect(() => {
+      const inPip = this.playerService.pictureInPicture();
+      if (inPip && !prevInPip) {
+        this.closeAllMenus();
+        this.isPausedByUser.set(false);
+        this.isSliderDragging.set(false);
+        this.clearLongPressTimer();
+        void this.admobService.hidePlayerPauseBanner();
+      } else if (!inPip && prevInPip) {
+        this.showControls();
+      }
+      prevInPip = inPip;
+    });
+
     // System bars (status bar) visibility coordination with player controls
     effect(() => {
+      if (this.playerService.pictureInPicture()) return;
       const visible = this.controlsVisible();
       const locked = this.isLocked();
       const shouldShowSystemBars = visible && !locked;
@@ -493,6 +522,8 @@ export class Player implements AfterViewInit, OnDestroy {
     document.body.classList.add('in-player');
     this.themeService.setPlayerCinemaBars();
     void this.admobService.hidePlayerPauseBanner();
+    void this.playerService.setOrientation('sensor');
+    this.isRotationLocked.set(false);
 
     try {
       // 1. Connect player UI to Service container
@@ -602,6 +633,18 @@ export class Player implements AfterViewInit, OnDestroy {
       // 6. Load video source
       await this.loadCurrentVideo();
 
+      // Sync initial hardware screen brightness from device
+      if (!this.isWeb) {
+        void this.playerService.getScreenBrightness().then((b) => {
+          if (typeof b === 'number' && b > 0) {
+            this.brightnessLevel.set(b);
+          }
+        });
+      }
+
+      // 7. Show gesture tutorial on first launch (after video loads)
+      this.checkAndShowGestureTutorial();
+
       // 8. Lifecycle interruption & backgrounding listeners (Part C)
       void App.addListener('appStateChange', ({ isActive }) => {
         if (!isActive) {
@@ -691,8 +734,11 @@ export class Player implements AfterViewInit, OnDestroy {
 
     void this.playerService.resetScreenBrightness();
     void this.playerService.setSystemBarsVisible(true);
-    // Reset native video presentation rotation so the next session starts at portrait
+    // Reset native video presentation rotation and restore unconstrained orientation
     void this.playerService.setVideoRotation(0);
+    void this.playerService.setOrientation('unspecified');
+    void this.playerService.setRotationLock(false);
+    this.isRotationLocked.set(false);
     this.isLandscapePresentation.set(false);
     void this.playerService.disconnect();
   }
@@ -722,16 +768,14 @@ export class Player implements AfterViewInit, OnDestroy {
 
     if (this.playerService.pictureInPicture()) {
       // In PiP mode: bypass modal, restore saved position if applicable, and automatically play
-      await this.playerService.loadSource(playUrl, true, video);
-      if (savedPos > 3 && this.settings().resumePlayback) {
-        await this.playerService.seek(savedPos);
-      }
+      const resumePos = savedPos > 3 && this.settings().resumePlayback ? savedPos : 0;
+      await this.playerService.loadSource(playUrl, true, video, resumePos);
       await this.playerService.setPlaybackRate(this.playbackSpeed());
       this.startControlsTimer();
     } else if (isDirectResume && savedPos > 0) {
-      // Direct Continue Watching from Home FAB button: automatically resume and play
-      await this.playerService.loadSource(playUrl, true, video);
-      await this.playerService.seek(savedPos);
+      // Direct Continue Watching from Home FAB button: open directly at savedPos and play
+      this.sliderValue.set(savedPos);
+      await this.playerService.loadSource(playUrl, true, video, savedPos);
       await this.playerService.setPlaybackRate(this.playbackSpeed());
       this.startControlsTimer();
     } else if (savedPos > 5 && this.settings().resumePlayback) {
@@ -776,7 +820,10 @@ export class Player implements AfterViewInit, OnDestroy {
     this.isPausedByUser.set(false);
     this.showResumePrompt.set(false);
     const savedPos = this.historyService.getProgress(this.currentVideo?.id || '');
-    await this.playerService.seek(savedPos);
+    if (savedPos > 0) {
+      this.sliderValue.set(savedPos);
+      await this.playerService.seek(savedPos);
+    }
     await this.playerService.setPlaybackRate(this.playbackSpeed());
     await this.playerService.play();
     this.startControlsTimer();
@@ -980,6 +1027,9 @@ export class Player implements AfterViewInit, OnDestroy {
     this.triggerDoubleTapSeek('left');
   }
 
+  private lastCommittedSeekValue = -1;
+  private lastCommittedSeekTime = 0;
+
   onSeekInput(event: Event): void {
     this.isPausedByUser.set(false);
     this.isSliderDragging.set(true);
@@ -988,31 +1038,58 @@ export class Player implements AfterViewInit, OnDestroy {
     let value = +target.value;
     const dur = this.duration();
     if (dur > 0) {
-      if (value >= dur - 0.25 || value >= dur * 0.995) {
+      if (value >= Math.max(0, dur - 0.5)) {
         value = dur;
-      } else if (value <= 0.2) {
+      } else if (value <= 0.25) {
         value = 0;
       }
     }
     this.sliderValue.set(value);
   }
 
-  async onSeekChange(event: Event): Promise<void> {
+  private async commitSeek(value: number): Promise<void> {
+    const wasDragging = this.isSliderDragging();
+    this.isSliderDragging.set(false);
     this.isPausedByUser.set(false);
-    const target = event.target as HTMLInputElement;
-    let value = +target.value;
+
     const dur = this.duration();
+    let clampedValue = value;
     if (dur > 0) {
-      if (value >= dur - 0.25 || value >= dur * 0.995) {
-        value = dur;
-      } else if (value <= 0.2) {
-        value = 0;
+      if (clampedValue >= Math.max(0, dur - 0.5)) {
+        // Keep slightly inside EOF on large files unless already at end, avoiding accidental EOF stalls
+        clampedValue = Math.max(0, dur - 0.25);
+      } else if (clampedValue <= 0.25) {
+        clampedValue = 0;
       }
     }
-    this.sliderValue.set(value);
-    await this.playerService.seek(value);
-    this.isSliderDragging.set(false);
-    this.startControlsTimer();
+
+    const now = Date.now();
+    // Deduplicate back-to-back pointerup / touchend / change events from the same drag release
+    if (!wasDragging && Math.abs(clampedValue - this.lastCommittedSeekValue) < 0.5 && (now - this.lastCommittedSeekTime) < 600) {
+      return;
+    }
+    if (Math.abs(clampedValue - this.lastCommittedSeekValue) < 0.15 && (now - this.lastCommittedSeekTime) < 350) {
+      return;
+    }
+    this.lastCommittedSeekValue = clampedValue;
+    this.lastCommittedSeekTime = now;
+    this.sliderValue.set(clampedValue);
+
+    try {
+      await this.playerService.seek(clampedValue);
+    } finally {
+      this.startControlsTimer();
+    }
+  }
+
+  async onSeekChange(event: Event): Promise<void> {
+    const target = event.target as HTMLInputElement;
+    await this.commitSeek(+target.value);
+  }
+
+  async onSeekEnd(event: Event): Promise<void> {
+    const target = event.target as HTMLInputElement;
+    await this.commitSeek(+target.value);
   }
 
   // =========================================================
@@ -1169,6 +1246,13 @@ export class Player implements AfterViewInit, OnDestroy {
         void this.playerService.getSystemMediaVolume().then((res) => {
           if (this.gestureState !== GestureState.VOLUME && res && typeof res.percentage === 'number') {
             this.gestureStartVolume = res.percentage / 100;
+          }
+        });
+      } else if (this.gestureStartX <= this.logicalWidth() * 0.55 && !this.isWeb) {
+        void this.playerService.getScreenBrightness().then((b) => {
+          if (this.gestureState !== GestureState.BRIGHTNESS && typeof b === 'number' && b > 0) {
+            this.gestureStartBrightness = b;
+            this.brightnessLevel.set(b);
           }
         });
       }
@@ -1342,6 +1426,7 @@ export class Player implements AfterViewInit, OnDestroy {
       this.showHud({
         id: 'gesture-seek',
         type: 'seek',
+        icon: diff < 0 ? 'fast_rewind' : 'fast_forward',
         label: 'Seek',
         value: `${sign}${Math.round(diff)}s`,
         subtext: `${this.formatTime(this.gestureStartPosition)} ➔ ${this.formatTime(targetTime)}`,
@@ -2321,31 +2406,26 @@ export class Player implements AfterViewInit, OnDestroy {
   // =========================================================
 
   /**
-   * Toggle the player presentation between Portrait and Landscape (90° CW).
-   * This is a presentation-layer operation only — the Activity remains
-   * freely resizable and orientation-unrestricted (Android 16 compliant).
+   * Toggle between Automatic Rotation (Unlocked) and Fixed Orientation (Locked).
+   * - Unlocked (default): Device orientation sensor automatically rotates the player.
+   * - Locked: Freezes current orientation (portrait or landscape); ignores further tilt.
    */
-  toggleRotation(): void {
-    const willBeLandscape = !this.isLandscapePresentation();
-    this.isLandscapePresentation.set(willBeLandscape);
-    // Dispatch native presentation rotation (0 = portrait, 90 = landscape).
-    void this.playerService.setVideoRotation(willBeLandscape ? 90 : 0);
-    // Synchronize system bar visibility with the presentation layer.
-    // In landscape presentation the portrait-positioned system bars create a
-    // visual mismatch, so we enter immersive mode automatically.
-    // In portrait, restore bars — but only if fullscreen mode is NOT already
-    // managing bar visibility (fullscreen has its own show/hide contract).
-    if (willBeLandscape) {
-      void this.playerService.setSystemBarsVisible(false);
-    } else if (!this.playerService.fullscreen()) {
-      void this.playerService.setSystemBarsVisible(true);
+  async toggleRotationLock(): Promise<void> {
+    const nextLocked = !this.isRotationLocked();
+    const actualLocked = await this.playerService.setRotationLock(nextLocked);
+    this.isRotationLocked.set(actualLocked);
+
+    if (actualLocked) {
+      this.showToast(this.t('player.orientationLocked', '🔒 Orientation Locked'));
+    } else {
+      this.showToast(this.t('player.autoRotateEnabled', '🔄 Auto-Rotate Enabled'));
     }
-    // No toast or HUD — the visual change is self-evident.
   }
 
-  // Alias kept for any existing call sites in the template.
-  toggleOrientation(): void { this.toggleRotation(); }
-  cycleOrientation(): void { this.toggleRotation(); }
+  // Aliases kept for template and backwards compatibility
+  toggleRotation(): void { void this.toggleRotationLock(); }
+  toggleOrientation(): void { void this.toggleRotationLock(); }
+  cycleOrientation(): void { void this.toggleRotationLock(); }
 
   // =========================================================
   // NIGHT MODE, REPEAT, SHUFFLE, MUTE
@@ -2901,5 +2981,69 @@ export class Player implements AfterViewInit, OnDestroy {
   playSilently(): void {
     void this.playerService.playSilently();
     this.showSmartMuxBanner.set(false);
+  }
+
+  // =========================================================
+  // GESTURE TUTORIAL
+  // =========================================================
+
+  private checkAndShowGestureTutorial(): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const completed = localStorage.getItem(GESTURE_TUTORIAL_KEY);
+      if (!completed) {
+        // Slight delay so the video can start rendering before overlay appears
+        setTimeout(() => {
+          this.zone.run(() => {
+            this.tutorialStep.set(0);
+            this.showGestureTutorial.set(true);
+          });
+        }, 800);
+      }
+    } catch {}
+  }
+
+  openGestureTutorial(): void {
+    this.tutorialStep.set(0);
+    this.showGestureTutorial.set(true);
+  }
+
+  closeTutorial(completed: boolean): void {
+    this.showGestureTutorial.set(false);
+    this.tutorialStep.set(0);
+    // Reset gesture state machine — ensure no stuck pointers or pending timers
+    this.activePointers.clear();
+    this.gestureState = GestureState.IDLE;
+    this.clearTapTimers();
+    this.clearLongPressTimer();
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(GESTURE_TUTORIAL_KEY, completed ? 'completed' : 'skipped');
+      }
+    } catch {}
+  }
+
+  tutorialNext(): void {
+    const next = this.tutorialStep() + 1;
+    if (next >= this.TUTORIAL_TOTAL_STEPS) {
+      this.closeTutorial(true);
+    } else {
+      this.tutorialStep.set(next);
+    }
+  }
+
+  tutorialBack(): void {
+    const prev = this.tutorialStep() - 1;
+    if (prev >= 0) {
+      this.tutorialStep.set(prev);
+    }
+  }
+
+  static resetGestureTutorialPref(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(GESTURE_TUTORIAL_KEY);
+      }
+    } catch {}
   }
 }

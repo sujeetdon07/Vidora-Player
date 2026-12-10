@@ -145,3 +145,41 @@ export class SubtitleService {
     return [];
   }
 }
+
+/**
+ * Finds the active subtitle cue for a playback timestamp in O(log N) time.
+ * Assumes `cues` are sorted in ascending order by `start`.
+ */
+export function findSubtitleCueAt(
+  cues: readonly SubtitleCue[],
+  matchTime: number
+): SubtitleCue | null {
+  const len = cues.length;
+  if (len === 0) return null;
+
+  let lo = 0;
+  let hi = len - 1;
+  let rightMostStartIdx = -1;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cues[mid].start <= matchTime) {
+      rightMostStartIdx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (rightMostStartIdx < 0) return null;
+
+  let best: SubtitleCue | null = null;
+  const minProbe = Math.max(0, rightMostStartIdx - 8);
+  for (let i = rightMostStartIdx; i >= minProbe; i--) {
+    const cue = cues[i];
+    if (matchTime >= cue.start && matchTime <= cue.end) {
+      best = cue; // Keep scanning earlier cues in window to prefer earliest start
+    }
+  }
+  return best;
+}

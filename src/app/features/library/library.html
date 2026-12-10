@@ -109,12 +109,43 @@
   <!-- ===================================================== -->
   <main class="content-area" #contentArea>
 
+    <!-- Limited Access / Permission Banner -->
+    @if (videoPermissionState() === 'GRANTED_PARTIAL') {
+      <section class="lib-perm-banner" role="region" aria-label="Limited video access">
+        <div class="lpb-text">
+          <strong>Limited Video Access</strong>
+          <span>Some device videos may be hidden.</span>
+        </div>
+        <div class="lpb-actions">
+          <button type="button" class="lpb-btn primary" (click)="manageVideoAccess(false)">Select / Allow All</button>
+          <button type="button" class="lpb-btn ghost" (click)="manageVideoAccess(true)">Settings</button>
+        </div>
+      </section>
+    } @else if (videoPermissionState() === 'DENIED') {
+      <section class="lib-perm-banner" role="region" aria-label="Video permission required">
+        <div class="lpb-text">
+          <strong>Video Access Needed</strong>
+          <span>{{ videoPermPermanentlyDenied() ? 'Enable in App Settings → Permissions.' : 'Allow access to view all videos.' }}</span>
+        </div>
+        <div class="lpb-actions">
+          <button type="button" class="lpb-btn primary" (click)="manageVideoAccess(videoPermPermanentlyDenied())">
+            {{ videoPermPermanentlyDenied() ? 'Open Settings' : 'Allow Access' }}
+          </button>
+        </div>
+      </section>
+    }
+
     <!-- 1. ROOT VIEW: FILES (FLAT LIST OF ALL VIDEOS) -->
     @if (viewMode() === 'files') {
       @if (sortedAllVideos().length === 0) {
         <section class="empty-state">
           <vidora-icon name="video_library" class="size-48"></vidora-icon>
-          <p>{{ t('library.emptyDevice', 'No video files found on device.') }}</p>
+          <p>{{ videoPermissionState() === 'DENIED' ? 'Video permission is required to list your device videos.' : t('library.emptyDevice', 'No video files found on device.') }}</p>
+          @if (videoPermissionState() !== 'GRANTED_FULL') {
+            <button type="button" class="lpb-btn primary empty-perm-btn" (click)="manageVideoAccess(videoPermPermanentlyDenied())">
+              {{ videoPermissionState() === 'GRANTED_PARTIAL' ? 'Select More Videos / Allow All' : (videoPermPermanentlyDenied() ? 'Open App Settings' : 'Allow Video Access') }}
+            </button>
+          }
         </section>
       } @else {
         <div class="videos-container" [class.grid-layout]="layoutMode() === 'grid'" [class.list-layout]="layoutMode() === 'list'">
@@ -134,7 +165,7 @@
                 <!-- Video Thumbnail Frame -->
                 <div class="thumbnail-frame">
                   @if (item.video.thumbnail) {
-                    <img [src]="item.video.thumbnail" alt="" loading="lazy" (error)="onThumbnailError(item.video)" />
+                    <img [src]="item.video.thumbnail" alt="" loading="lazy" decoding="async" (error)="onThumbnailError(item.video)" />
                   } @else {
                     <div class="placeholder">
                       <vidora-icon name="movie"></vidora-icon>
@@ -249,7 +280,7 @@
               <!-- Video Thumbnail Frame -->
               <div class="thumbnail-frame">
                 @if (item.video.thumbnail) {
-                  <img [src]="item.video.thumbnail" alt="" loading="lazy" (error)="onThumbnailError(item.video)" />
+                  <img [src]="item.video.thumbnail" alt="" loading="lazy" decoding="async" (error)="onThumbnailError(item.video)" />
                 } @else {
                   <div class="placeholder">
                     <vidora-icon name="movie"></vidora-icon>

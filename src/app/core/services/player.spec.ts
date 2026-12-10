@@ -62,4 +62,14 @@ describe('PlayerService', () => {
     await service.setDecoderMode('HW');
     expect(service.currentDecoderMode()).toBe('HW');
   });
+
+  it('should manage rotation lock state in PlayerService', async () => {
+    expect(service.isRotationLocked()).toBe(false);
+    await service.setRotationLock(true);
+    expect(service.isRotationLocked()).toBe(true);
+    const status = await service.getOrientationStatus();
+    expect(status.locked).toBe(true);
+    await service.disconnect();
+    expect(service.isRotationLocked()).toBe(false);
+  });
 });

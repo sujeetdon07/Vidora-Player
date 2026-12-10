@@ -126,7 +126,7 @@ public class PatchedMatroskaExtractor implements Extractor {
             new PatchedMatroskaExtractor(SubtitleParser.Factory.UNSUPPORTED, FLAG_EMIT_RAW_SUBTITLE_DATA)
           };
 
-  private static final String TAG = "PatchedMatroskaExtractor";
+  private static final String TAG = "PatchedMatroskaExt";
 
   private static final int UNSET_ENTRY_ID = -1;
 
@@ -447,6 +447,8 @@ public class PatchedMatroskaExtractor implements Extractor {
 
   // Whether a seek map has been sent to the output.
   private boolean sentSeekMap;
+  private boolean usingFallbackSeekMap;
+  private boolean needClusterSync;
 
   // Master seek entry related elements.
   private int seekEntryId;
@@ -577,6 +579,12 @@ public class PatchedMatroskaExtractor implements Extractor {
     blockState = BLOCK_STATE_START;
     seekForSecondarySeekHead = false;
     readingSecondarySeekHead = false;
+    seekForCues = false;
+    seekPositionAfterBuildingCues = C.INDEX_UNSET;
+    needClusterSync =
+        usingFallbackSeekMap
+            && segmentContentPosition != C.INDEX_UNSET
+            && position > segmentContentPosition;
     reader.reset();
     varintReader.reset();
     resetWriteSampleData();
@@ -592,6 +600,15 @@ public class PatchedMatroskaExtractor implements Extractor {
 
   @Override
   public final int read(ExtractorInput input, PositionHolder seekPosition) throws IOException {
+    if (segmentContentSize <= 0 && input.getLength() != C.LENGTH_UNSET && segmentContentPosition != C.INDEX_UNSET) {
+      segmentContentSize = input.getLength() - segmentContentPosition;
+    }
+    if (needClusterSync) {
+      needClusterSync = false;
+      if (!syncToNextCluster(input)) {
+        return Extractor.RESULT_END_OF_INPUT;
+      }
+    }
     haveOutputSample = false;
     boolean continueReading = true;
     while (continueReading && !haveOutputSample) {
@@ -609,6 +626,75 @@ public class PatchedMatroskaExtractor implements Extractor {
       return Extractor.RESULT_END_OF_INPUT;
     }
     return Extractor.RESULT_CONTINUE;
+  }
+
+  /**
+   * Aligns {@code input} to the next Matroska {@link #ID_CLUSTER} ({@code 0x1F 0x43 0xB6 0x75})
+   * boundary after an approximate byte seek via {@link FallbackSeekMap}, preventing EBML parser
+   * desynchronization in large MKV files that lack Cues or SeekHead metadata.
+   */
+  private boolean syncToNextCluster(ExtractorInput input) throws IOException {
+    final int chunkSize = 65536;
+    final int overlap = 16;
+    final long maxScanBytes = 24L * 1024 * 1024;
+    byte[] buf = new byte[chunkSize];
+    long scanned = 0;
+
+    while (scanned < maxScanBytes) {
+      input.resetPeekPosition();
+      int filled = 0;
+      while (filled < buf.length) {
+        int r = input.peek(buf, filled, buf.length - filled);
+        if (r == C.RESULT_END_OF_INPUT) {
+          break;
+        }
+        filled += r;
+      }
+      if (filled < overlap) {
+        input.resetPeekPosition();
+        return false;
+      }
+      int limit = filled - overlap;
+      for (int i = 0; i <= limit; i++) {
+        if (buf[i] == (byte) 0x1F
+            && buf[i + 1] == (byte) 0x43
+            && buf[i + 2] == (byte) 0xB6
+            && buf[i + 3] == (byte) 0x75) {
+          int sizeFirstByte = buf[i + 4] & 0xFF;
+          if (sizeFirstByte != 0) {
+            int sizeLen = Integer.numberOfLeadingZeros(sizeFirstByte) - 23;
+            int childOffset = i + 4 + sizeLen;
+            if (childOffset + 1 < filled) {
+              int childIdByte = buf[childOffset] & 0xFF;
+              int childSizeByte = buf[childOffset + 1] & 0xFF;
+              // Require a valid child element header AND plausible child VINT size to avoid false syncs inside video streams
+              boolean validChild =
+                  (childIdByte == 0xE7 && childSizeByte >= 0x81 && childSizeByte <= 0x88)
+                      || (childIdByte == 0xA7 && childSizeByte >= 0x81 && childSizeByte <= 0x88)
+                      || (childIdByte == 0xAB && childSizeByte >= 0x81 && childSizeByte <= 0x88)
+                      || ((childIdByte == 0xA3 || childIdByte == 0xA0) && childSizeByte != 0);
+              if (validChild) {
+                input.resetPeekPosition();
+                if (i > 0) {
+                  input.skipFully(i);
+                }
+                return true;
+              }
+            }
+          }
+        }
+      }
+      if (filled < buf.length) {
+        input.resetPeekPosition();
+        return false;
+      }
+      int advance = filled - overlap;
+      input.resetPeekPosition();
+      input.skipFully(advance);
+      scanned += advance;
+    }
+    input.resetPeekPosition();
+    return false;
   }
 
   /**
@@ -773,6 +859,7 @@ public class PatchedMatroskaExtractor implements Extractor {
           } else {
             // Cues not present or found: provide fallback seekable map so seeking is NEVER disabled.
             extractorOutput.seekMap(new FallbackSeekMap(durationUs, segmentContentPosition, segmentContentSize));
+            usingFallbackSeekMap = true;
             sentSeekMap = true;
           }
         }
@@ -835,13 +922,19 @@ public class PatchedMatroskaExtractor implements Extractor {
             seekForCues = true;
           } else if (!sentSeekMap) {
             extractorOutput.seekMap(new FallbackSeekMap(durationUs, segmentContentPosition, segmentContentSize));
+            usingFallbackSeekMap = true;
             sentSeekMap = true;
           }
         }
         break;
       case ID_CUES:
         if (!sentSeekMap) {
-          extractorOutput.seekMap(buildSeekMap(cueTimesUs, cueClusterPositions));
+          SeekMap seekMap = buildSeekMap(cueTimesUs, cueClusterPositions);
+          if (!seekMap.isSeekable() && durationUs > 0 && segmentContentSize > 0) {
+            seekMap = new FallbackSeekMap(durationUs, segmentContentPosition, segmentContentSize);
+            usingFallbackSeekMap = true;
+          }
+          extractorOutput.seekMap(seekMap);
           sentSeekMap = true;
         } else {
           // We have already built the cues. Ignore.
@@ -1906,6 +1999,10 @@ public class PatchedMatroskaExtractor implements Extractor {
       return new SeekMap.Unseekable(durationUs);
     }
     int cuePointsSize = cueTimesUs.size();
+    if (cuePointsSize < 2) {
+      // A single cue point cannot seek past the start of the stream and overflows ChunkIndex sizes
+      return new SeekMap.Unseekable(durationUs);
+    }
     int[] sizes = new int[cuePointsSize];
     long[] offsets = new long[cuePointsSize];
     long[] durationsUs = new long[cuePointsSize];
@@ -1915,7 +2012,8 @@ public class PatchedMatroskaExtractor implements Extractor {
       offsets[i] = segmentContentPosition + cueClusterPositions.get(i);
     }
     for (int i = 0; i < cuePointsSize - 1; i++) {
-      sizes[i] = (int) (offsets[i + 1] - offsets[i]);
+      long delta = offsets[i + 1] - offsets[i];
+      sizes[i] = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, delta));
       durationsUs[i] = timesUs[i + 1] - timesUs[i];
     }
 
@@ -1925,9 +2023,9 @@ public class PatchedMatroskaExtractor implements Extractor {
       lastValidIndex--;
     }
 
-    // Calculate sizes and durations for the last valid index
-    sizes[lastValidIndex] =
-        (int) (segmentContentPosition + segmentContentSize - offsets[lastValidIndex]);
+    // Calculate sizes and durations for the last valid index (clamp to avoid >2GB int overflow)
+    long lastDelta = segmentContentPosition + segmentContentSize - offsets[lastValidIndex];
+    sizes[lastValidIndex] = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, lastDelta));
     durationsUs[lastValidIndex] = durationUs - timesUs[lastValidIndex];
 
     // If the last valid index is not the last cue point, truncate the arrays

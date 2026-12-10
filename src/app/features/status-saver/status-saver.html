@@ -1,0 +1,279 @@
+<div class="status-saver-page" [class.theme-light]="isLight()" [class.theme-dark]="!isLight()">
+
+  <!-- Top Header matching Home/Library style -->
+  <header class="status-header">
+    <div class="header-left">
+      <button type="button" class="back-btn-header m3-icon-btn" (click)="goBack()" aria-label="Go back">
+        <vidora-icon name="arrow_back"></vidora-icon>
+      </button>
+      <div class="header-title-group">
+        <h1>WA Status Saver</h1>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <div class="source-pill-toggle" role="tablist" aria-label="WhatsApp app source">
+        <button
+          type="button"
+          class="source-pill"
+          [class.active]="activeSource() === 'whatsapp'"
+          (click)="switchSource('whatsapp')"
+        >
+          WA
+        </button>
+        <button
+          type="button"
+          class="source-pill"
+          [class.active]="activeSource() === 'business'"
+          (click)="switchSource('business')"
+        >
+          Business
+        </button>
+      </div>
+
+      @if (activeTab() !== 'saved') {
+        <button type="button" class="action-icon-btn m3-icon-btn" (click)="grantAccess()" aria-label="Manage status folder" title="Change / Manage Folder">
+          <vidora-icon name="folder_open" [size]="20"></vidora-icon>
+        </button>
+      }
+
+      <button type="button" class="action-icon-btn m3-icon-btn" (click)="refresh()" aria-label="Refresh statuses" title="Refresh">
+        <vidora-icon name="refresh" [class.spin-icon]="isLoading()"></vidora-icon>
+      </button>
+    </div>
+  </header>
+
+  <!-- Tabs Bar matching Recycle Bin M3 tabs -->
+  <nav class="status-tabs-bar">
+    <button
+      type="button"
+      class="status-tab-btn"
+      [class.active]="activeTab() === 'videos'"
+      (click)="switchTab('videos')"
+    >
+      <vidora-icon name="video_library" [size]="17"></vidora-icon>
+      <span>Videos ({{ videoStatuses().length }})</span>
+    </button>
+
+    <button
+      type="button"
+      class="status-tab-btn"
+      [class.active]="activeTab() === 'images'"
+      (click)="switchTab('images')"
+    >
+      <vidora-icon name="image" [size]="17"></vidora-icon>
+      <span>Photos ({{ imageStatuses().length }})</span>
+    </button>
+
+    <button
+      type="button"
+      class="status-tab-btn"
+      [class.active]="activeTab() === 'saved'"
+      (click)="switchTab('saved')"
+    >
+      <vidora-icon name="download_done" [size]="17"></vidora-icon>
+      <span>Saved ({{ savedStatuses().length }})</span>
+    </button>
+  </nav>
+
+  <!-- Scrollable Content with horizontal slide navigation -->
+  <main class="status-content" (touchstart)="onContentTouchStart($event)" (touchend)="onContentTouchEnd($event)">
+    <!-- Top Native Ad -->
+    <div class="page-ad-container top-ad">
+      <app-native-ad-card slotId="status_top_native" />
+    </div>
+
+    @for (tabKey of [activeTab()]; track tabKey) {
+      <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'" [class.slide-right]="slideDirection() === 'right'">
+    @if (tabKey !== 'saved' && !hasAccess()) {
+      <!-- Setup / Folder Permission Card -->
+      <section class="access-guide-card">
+        <div class="guide-hero-icon">
+          <vidora-icon name="status_ring" [size]="36"></vidora-icon>
+        </div>
+        <h2>Connect {{ activeSource() === 'business' ? 'WhatsApp Business' : 'WhatsApp' }} Statuses</h2>
+        <p class="guide-lead">
+          Grant one-time folder access to browse and save statuses locally on your device.
+        </p>
+
+        <div class="guide-steps">
+          <div class="guide-step-row">
+            <span class="step-num">1</span>
+            <span>Open {{ activeSource() === 'business' ? 'WhatsApp Business' : 'WhatsApp' }} and view the statuses you want to save.</span>
+          </div>
+          <div class="guide-step-row">
+            <span class="step-num">2</span>
+            <span>Tap <strong>Allow Folder Access</strong> below and select <code>.Statuses</code> (or <code>Media</code>).</span>
+          </div>
+          <div class="guide-step-row">
+            <span class="step-num">3</span>
+            <span>Tap <strong>Use this folder → Allow</strong>. If hidden, tap <strong>⋮ → Show hidden files</strong>.</span>
+          </div>
+        </div>
+
+        <button type="button" class="m3-btn-filled grant-access-btn" (click)="grantAccess()">
+          <vidora-icon name="folder_open" [size]="18"></vidora-icon>
+          <span>Allow Folder Access</span>
+        </button>
+        <button type="button" class="m3-btn-text perm-settings-link" (click)="openAppSettings()">
+          Open App Settings
+        </button>
+      </section>
+    } @else if (isLoading() && visibleItems().length === 0) {
+      <div class="status-empty-state">
+        <div class="loading-spinner"></div>
+        <h3>Loading statuses…</h3>
+        <p>Preparing thumbnails locally on your device</p>
+      </div>
+    } @else if (visibleItems().length === 0) {
+      <div class="status-empty-state">
+        <div class="empty-bubble">
+          <vidora-icon [name]="activeTab() === 'saved' ? 'download_done' : (activeTab() === 'images' ? 'image' : 'movie')" [size]="36"></vidora-icon>
+        </div>
+        @if (activeTab() === 'saved') {
+          <h3>No Saved Statuses Yet</h3>
+          <p>Tap Download on any status video or photo to keep a permanent copy in Chaupal Statuses.</p>
+        } @else {
+          <h3>No Recent {{ activeTab() === 'images' ? 'Photo' : 'Video' }} Statuses</h3>
+          <p>View a status in {{ activeSource() === 'business' ? 'WhatsApp Business' : 'WhatsApp' }}, then tap Refresh.</p>
+          <div class="empty-actions-row">
+            <button type="button" class="m3-btn-tonal" (click)="refresh()">
+              <vidora-icon name="refresh" [size]="18"></vidora-icon>
+              <span>Refresh</span>
+            </button>
+            <button type="button" class="m3-btn-outlined" (click)="grantAccess()">
+              <vidora-icon name="folder_open" [size]="18"></vidora-icon>
+              <span>Change Folder</span>
+            </button>
+          </div>
+        }
+      </div>
+    } @else {
+      <!-- Compact 3-Column Tiles Grid -->
+      <div class="status-grid">
+        @for (item of visibleItems(); track item.id) {
+          <article class="status-card" (click)="openItem(item)">
+            <div class="status-media-wrap">
+              @if (item.thumbnailSrc) {
+                <img [src]="item.thumbnailSrc" [alt]="item.name" loading="lazy" decoding="async" />
+              } @else {
+                <div class="media-fallback">
+                  <vidora-icon [name]="item.type === 'video' ? 'movie' : 'image'" [size]="28"></vidora-icon>
+                </div>
+              }
+
+              @if (item.type === 'video') {
+                <div class="video-play-badge">
+                  <vidora-icon name="play_arrow" [size]="20"></vidora-icon>
+                </div>
+                @if (item.duration > 0) {
+                  <span class="duration-chip">{{ formatDuration(item.duration) }}</span>
+                }
+              }
+
+              <span class="size-chip">{{ formatSize(item.size) }}</span>
+            </div>
+
+            <div class="card-footer-actions" (click)="$event.stopPropagation()">
+              @if (activeTab() === 'saved') {
+                <button type="button" class="tile-icon-btn m3-icon-btn" (click)="shareItem(item, $event)" aria-label="Share" title="Share">
+                  <vidora-icon name="share" [size]="18"></vidora-icon>
+                </button>
+                <button type="button" class="tile-icon-btn danger m3-icon-btn" (click)="deleteSavedItem(item, $event)" aria-label="Delete" title="Delete">
+                  <vidora-icon name="delete" [size]="18"></vidora-icon>
+                </button>
+              } @else {
+                <button
+                  type="button"
+                  class="tile-icon-btn m3-icon-btn"
+                  [class.saved]="item.isSaved"
+                  [class.accent]="!item.isSaved"
+                  [disabled]="savingId() === item.id"
+                  (click)="downloadItem(item, $event)"
+                  aria-label="Download status"
+                  [title]="item.isSaved ? 'Saved' : 'Download'"
+                >
+                  <vidora-icon [name]="item.isSaved ? 'download_done' : 'download'" [size]="18"></vidora-icon>
+                </button>
+
+                <button type="button" class="tile-icon-btn m3-icon-btn" (click)="shareItem(item, $event)" aria-label="Share" title="Share">
+                  <vidora-icon name="share" [size]="17"></vidora-icon>
+                </button>
+              }
+            </div>
+          </article>
+        }
+      </div>
+    }
+      </div>
+    }
+
+    <!-- Persistent Bottom Native Ad (preserved across tab swipes) -->
+    @if (visibleItems().length > 0 && (activeTab() === 'saved' || hasAccess())) {
+      <div class="page-ad-container bottom-ad">
+        <app-native-ad-card slotId="status_bottom_native" />
+      </div>
+    }
+  </main>
+
+  @if (!previewImage()) {
+    <app-bottom-nav activeTab="status-saver" />
+  }
+
+  <!-- Photo Preview Lightbox -->
+  @if (previewImage(); as photo) {
+    <div class="photo-lightbox-backdrop" (click)="previewImage.set(null)">
+      <header class="lightbox-header" (click)="$event.stopPropagation()">
+        <button type="button" class="action-icon-btn m3-icon-btn" (click)="previewImage.set(null)" aria-label="Close preview">
+          <vidora-icon name="arrow_back"></vidora-icon>
+        </button>
+        <div class="lightbox-meta">
+          <span class="lightbox-title">{{ photo.name }}</span>
+          <span class="lightbox-sub">{{ formatSize(photo.size) }}</span>
+        </div>
+      </header>
+
+      <div class="lightbox-stage" (click)="$event.stopPropagation()" (touchstart)="onLightboxTouchStart($event)" (touchend)="onLightboxTouchEnd($event)">
+        <button type="button" class="action-icon-btn m3-icon-btn nav-arrow prev" (click)="stepPreview(-1)" aria-label="Previous photo">
+          <vidora-icon name="chevron_left" [size]="28"></vidora-icon>
+        </button>
+
+        @if (photo.previewSrc) {
+          <img [src]="photo.previewSrc" [alt]="photo.name" class="lightbox-img" />
+        }
+
+        <button type="button" class="action-icon-btn m3-icon-btn nav-arrow next" (click)="stepPreview(1)" aria-label="Next photo">
+          <vidora-icon name="chevron_right" [size]="28"></vidora-icon>
+        </button>
+      </div>
+
+      <footer class="lightbox-footer" (click)="$event.stopPropagation()">
+        @if (activeTab() !== 'saved') {
+          <button
+            type="button"
+            class="m3-btn-filled lightbox-cta"
+            [class.is-saved]="photo.isSaved"
+            (click)="downloadItem(photo)"
+          >
+            <vidora-icon [name]="photo.isSaved ? 'download_done' : 'download'" [size]="18"></vidora-icon>
+            <span>{{ photo.isSaved ? 'Saved' : 'Download' }}</span>
+          </button>
+        } @else {
+          <button type="button" class="m3-btn-filled danger lightbox-cta" (click)="deleteSavedItem(photo)">
+            <vidora-icon name="delete" [size]="18"></vidora-icon>
+            <span>Delete</span>
+          </button>
+        }
+
+        <button type="button" class="m3-btn-tonal lightbox-cta" (click)="shareItem(photo)">
+          <vidora-icon name="share" [size]="18"></vidora-icon>
+          <span>Share</span>
+        </button>
+      </footer>
+    </div>
+  }
+
+  @if (toastMessage(); as toast) {
+    <div class="status-toast" role="status">{{ toast }}</div>
+  }
+</div>

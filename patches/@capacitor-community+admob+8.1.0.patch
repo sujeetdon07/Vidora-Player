@@ -1,0 +1,390 @@
+diff --git a/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java b/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java
+index 36b773c..c0351a3 100644
+--- a/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java
++++ b/node_modules/@capacitor-community/admob/android/src/main/java/com/getcapacitor/community/admob/banner/BannerExecutor.java
+@@ -45,21 +45,68 @@ public class BannerExecutor extends Executor {
+     }
+ 
+     public void initialize() {
+-        mViewGroup = (ViewGroup) ((ViewGroup) activitySupplier.get().findViewById(android.R.id.content)).getChildAt(0);
++        resolveViewGroup();
++    }
++
++    private ViewGroup resolveViewGroup() {
++        Activity activity = activitySupplier != null ? activitySupplier.get() : null;
++        if (activity == null || activity.isFinishing()) {
++            return null;
++        }
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && activity.isDestroyed()) {
++            return null;
++        }
++        try {
++            View contentView = activity.findViewById(android.R.id.content);
++            if (contentView instanceof ViewGroup) {
++                ViewGroup contentViewGroup = (ViewGroup) contentView;
++                View child = contentViewGroup.getChildAt(0);
++                if (child instanceof ViewGroup) {
++                    mViewGroup = (ViewGroup) child;
++                } else {
++                    mViewGroup = contentViewGroup;
++                }
++            }
++        } catch (Exception e) {
++            Log.w(logTag, "Could not resolve root ViewGroup for Banner: " + e.getMessage());
++        }
++        return mViewGroup;
++    }
++
++    private ViewGroup getViewGroup() {
++        if (mViewGroup != null && mViewGroup.isAttachedToWindow()) {
++            return mViewGroup;
++        }
++        return resolveViewGroup();
+     }
+ 
+     public void showBanner(final PluginCall call) {
+         final AdOptions adOptions = AdOptions.getFactory().createBannerOptions(call);
+-        float density = contextSupplier.get().getResources().getDisplayMetrics().density;
++        Activity activity = activitySupplier != null ? activitySupplier.get() : null;
++        if (activity == null || activity.isFinishing()) {
++            call.reject("Activity is unavailable or finishing");
++            return;
++        }
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && activity.isDestroyed()) {
++            call.reject("Activity is destroyed");
++            return;
++        }
++
++        Context context = contextSupplier != null ? contextSupplier.get() : activity;
++        if (context == null) {
++            call.reject("Context is unavailable");
++            return;
++        }
+ 
+-        int defaultWidthPixels = contextSupplier.get().getResources().getDisplayMetrics().widthPixels;
++        float density = context.getResources().getDisplayMetrics().density;
++        int defaultWidthPixels = context.getResources().getDisplayMetrics().widthPixels;
+ 
+         DisplayMetrics metrics = new DisplayMetrics();
+-        activitySupplier.get().getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
++        activity.getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+         int realWidthPixels = metrics.widthPixels;
+ 
+         boolean fullscreen = false;
+-        if ((activitySupplier.get().getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_FULLSCREEN) != 0) {
++        if ((activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_FULLSCREEN) != 0) {
+             fullscreen = true;
+         }
+ 
+@@ -68,21 +115,20 @@ public class BannerExecutor extends Executor {
+             return;
+         }
+ 
+-        // Why a try catch block?
+         try {
+-            mAdView = new AdView(contextSupplier.get());
++            mAdView = new AdView(context);
+ 
+             if (!adOptions.adSize.toString().equals("ADAPTIVE_BANNER")) {
+                 mAdView.setAdSize(adOptions.adSize.getSize());
+             } else {
+                 // ADAPTIVE BANNER
+                 mAdView.setAdSize(
+-                    AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(contextSupplier.get(), (int) (defaultWidthPixels / density))
++                    AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, (int) (defaultWidthPixels / density))
+                 );
+             }
+ 
+             // Setup AdView Layout
+-            mAdViewLayout = new RelativeLayout(contextSupplier.get());
++            mAdViewLayout = new RelativeLayout(context);
+             mAdViewLayout.setHorizontalGravity(Gravity.CENTER_HORIZONTAL);
+             mAdViewLayout.setVerticalGravity(Gravity.BOTTOM);
+ 
+@@ -91,7 +137,6 @@ public class BannerExecutor extends Executor {
+                 CoordinatorLayout.LayoutParams.WRAP_CONTENT
+             );
+ 
+-            // TODO: Make an enum like the AdSizeEnum?
+             switch (adOptions.position) {
+                 case "TOP_CENTER":
+                     mAdViewLayoutParams.gravity = Gravity.TOP;
+@@ -132,7 +177,7 @@ public class BannerExecutor extends Executor {
+ 
+             // set Safe Area only for Android 15+
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+-                View rootView = activitySupplier.get().getWindow().getDecorView();
++                View rootView = activity.getWindow().getDecorView();
+                 rootView.setOnApplyWindowInsetsListener((v, insets) -> {
+                     int bottomInset = insets.getSystemWindowInsetBottom();
+                     int topInset = insets.getSystemWindowInsetTop();
+@@ -143,7 +188,9 @@ public class BannerExecutor extends Executor {
+                         mAdViewLayoutParams.setMargins(margins[0], margins[1], margins[2], margins[3] + bottomInset);
+                     }
+ 
+-                    mAdViewLayout.setLayoutParams(mAdViewLayoutParams);
++                    if (mAdViewLayout != null) {
++                        mAdViewLayout.setLayoutParams(mAdViewLayoutParams);
++                    }
+                     return insets;
+                 });
+             }
+@@ -163,20 +210,28 @@ public class BannerExecutor extends Executor {
+         }
+ 
+         try {
+-            activitySupplier
+-                .get()
+-                .runOnUiThread(() -> {
+-                    if (mAdViewLayout != null) {
+-                        mAdViewLayout.setVisibility(View.GONE);
+-                        mAdView.pause();
++            Activity activity = activitySupplier != null ? activitySupplier.get() : null;
++            if (activity != null) {
++                activity.runOnUiThread(() -> {
++                    try {
++                        if (mAdViewLayout != null) {
++                            mAdViewLayout.setVisibility(View.GONE);
++                        }
++                        if (mAdView != null) {
++                            mAdView.pause();
++                        }
+ 
+                         final BannerAdSizeInfo sizeInfo = new BannerAdSizeInfo(0, 0);
+-
+                         notifyListeners(BannerAdPluginEvents.SizeChanged.getWebEventName(), sizeInfo);
+-
++                        call.resolve();
++                    } catch (Throwable t) {
++                        Log.w(logTag, "Error in hideBanner: " + t.getMessage(), t);
+                         call.resolve();
+                     }
+                 });
++            } else {
++                call.resolve();
++            }
+         } catch (Exception ex) {
+             call.reject(ex.getLocalizedMessage(), ex);
+         }
+@@ -184,20 +239,24 @@ public class BannerExecutor extends Executor {
+ 
+     public void resumeBanner(final PluginCall call) {
+         try {
+-            activitySupplier
+-                .get()
+-                .runOnUiThread(() -> {
+-                    if (mAdViewLayout != null && mAdView != null) {
+-                        mAdViewLayout.setVisibility(View.VISIBLE);
+-                        mAdView.resume();
+-
+-                        final BannerAdSizeInfo sizeInfo = new BannerAdSizeInfo(mAdView);
+-                        notifyListeners(BannerAdPluginEvents.SizeChanged.getWebEventName(), sizeInfo);
++            Activity activity = activitySupplier != null ? activitySupplier.get() : null;
++            if (activity != null) {
++                activity.runOnUiThread(() -> {
++                    try {
++                        if (mAdViewLayout != null && mAdView != null) {
++                            mAdViewLayout.setVisibility(View.VISIBLE);
++                            mAdView.resume();
++
++                            final BannerAdSizeInfo sizeInfo = new BannerAdSizeInfo(mAdView);
++                            notifyListeners(BannerAdPluginEvents.SizeChanged.getWebEventName(), sizeInfo);
+ 
+-                        Log.d(logTag, "Banner AD Resumed");
++                            Log.d(logTag, "Banner AD Resumed");
++                        }
++                    } catch (Throwable t) {
++                        Log.w(logTag, "Error in resumeBanner: " + t.getMessage(), t);
+                     }
+                 });
+-
++            }
+             call.resolve();
+         } catch (Exception ex) {
+             call.reject(ex.getLocalizedMessage(), ex);
+@@ -207,19 +266,31 @@ public class BannerExecutor extends Executor {
+     public void removeBanner(final PluginCall call) {
+         try {
+             if (mAdView != null) {
+-                activitySupplier
+-                    .get()
+-                    .runOnUiThread(() -> {
+-                        if (mAdView != null) {
+-                            mViewGroup.removeView(mAdViewLayout);
+-                            mAdViewLayout.removeView(mAdView);
+-                            mAdView.destroy();
+-                            mAdView = null;
+-                            Log.d(logTag, "Banner AD Removed");
+-                            final BannerAdSizeInfo sizeInfo = new BannerAdSizeInfo(0, 0);
+-                            notifyListeners(BannerAdPluginEvents.SizeChanged.getWebEventName(), sizeInfo);
++                Activity activity = activitySupplier != null ? activitySupplier.get() : null;
++                if (activity != null) {
++                    activity.runOnUiThread(() -> {
++                        try {
++                            if (mAdView != null) {
++                                if (mAdViewLayout != null) {
++                                    ViewGroup parent = (ViewGroup) mAdViewLayout.getParent();
++                                    if (parent != null) {
++                                        parent.removeView(mAdViewLayout);
++                                    } else if (mViewGroup != null) {
++                                        mViewGroup.removeView(mAdViewLayout);
++                                    }
++                                    mAdViewLayout.removeView(mAdView);
++                                }
++                                mAdView.destroy();
++                                mAdView = null;
++                                Log.d(logTag, "Banner AD Removed");
++                                final BannerAdSizeInfo sizeInfo = new BannerAdSizeInfo(0, 0);
++                                notifyListeners(BannerAdPluginEvents.SizeChanged.getWebEventName(), sizeInfo);
++                            }
++                        } catch (Throwable t) {
++                            Log.w(logTag, "Error in removeBanner: " + t.getMessage(), t);
+                         }
+                     });
++                }
+             }
+ 
+             call.resolve();
+@@ -229,48 +300,72 @@ public class BannerExecutor extends Executor {
+     }
+ 
+     private void updateExistingAdView(AdOptions adOptions) {
+-        // Bind to the AdView present when this call was made. `mAdView` is a
+-        // shared field that another UI-thread task can null before this one
+-        // runs; using the captured reference avoids a NullPointerException.
+         final AdView adView = mAdView;
+-        activitySupplier
+-            .get()
+-            .runOnUiThread(() -> {
++        Activity activity = activitySupplier != null ? activitySupplier.get() : null;
++        if (activity == null || activity.isFinishing()) {
++            return;
++        }
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && activity.isDestroyed()) {
++            return;
++        }
++        activity.runOnUiThread(() -> {
++            try {
+                 if (adView != mAdView) {
+-                    // Banner was removed or replaced before this task ran.
+                     return;
+                 }
+                 final AdRequest adRequest = RequestHelper.createRequest(adOptions);
+                 adView.loadAd(adRequest);
+-            });
++            } catch (Throwable t) {
++                Log.w(logTag, "Error in updateExistingAdView: " + t.getMessage(), t);
++            }
++        });
+     }
+ 
+-    /**
+-     * Follow iOS method Name:
+-     * https://developers.google.com/admob/ios/banner?hl=ja
+-     */
+     private void createNewAdView(AdOptions adOptions) {
+-        // Bind to the AdView instance created for this call. `mAdView` is a
+-        // shared field that removeBanner/hideBanner or a stale ad-listener
+-        // callback can null from the UI thread before this posted task runs;
+-        // reading the field inside the task would then throw a
+-        // NullPointerException (e.g. in AdViewIdHelper.assignIdToAdView).
+         final AdView adView = mAdView;
+ 
+-        // Run AdMob In Main UI Thread
+-        activitySupplier
+-            .get()
+-            .runOnUiThread(() -> {
++        Activity activity = activitySupplier != null ? activitySupplier.get() : null;
++        if (activity == null || activity.isFinishing()) {
++            return;
++        }
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && activity.isDestroyed()) {
++            return;
++        }
++
++        activity.runOnUiThread(() -> {
++            try {
+                 if (adView != mAdView) {
+-                    // Banner was removed or replaced before this task ran.
+                     return;
+                 }
++                Activity currentActivity = activitySupplier != null ? activitySupplier.get() : null;
++                if (currentActivity == null || currentActivity.isFinishing()) {
++                    return;
++                }
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && currentActivity.isDestroyed()) {
++                    return;
++                }
++
++                ViewGroup targetViewGroup = getViewGroup();
++                if (targetViewGroup == null) {
++                    Log.w(logTag, "Banner parent ViewGroup is not available (activity terminating or view not attached)");
++                    return;
++                }
++
++                if (mAdViewLayout == null) {
++                    Log.w(logTag, "Banner layout is null, cannot attach AdView");
++                    return;
++                }
++
+                 final AdRequest adRequest = RequestHelper.createRequest(adOptions);
+-                // Assign the correct id needed
+                 AdViewIdHelper.assignIdToAdView(adView, adOptions, adRequest, logTag, contextSupplier.get());
+-                // Add the AdView to the view hierarchy.
+-                mAdViewLayout.addView(adView);
+-                // Start loading the ad.
++
++                if (adView.getParent() != mAdViewLayout) {
++                    if (adView.getParent() != null) {
++                        ((ViewGroup) adView.getParent()).removeView(adView);
++                    }
++                    mAdViewLayout.addView(adView);
++                }
++
+                 adView.loadAd(adRequest);
+                 adView.setAdListener(
+                     new AdListener() {
+@@ -289,15 +384,19 @@ public class BannerExecutor extends Executor {
+                         @Override
+                         public void onAdFailedToLoad(@NonNull LoadAdError adError) {
+                             if (adView != mAdView) {
+-                                // Stale callback from a banner that was already removed or
+-                                // replaced. Do not touch the current banner or emit teardown
+-                                // events for a view the JS layer has already discarded.
+                                 super.onAdFailedToLoad(adError);
+                                 return;
+                             }
+ 
+-                            mViewGroup.removeView(mAdViewLayout);
+-                            mAdViewLayout.removeView(adView);
++                            if (mAdViewLayout != null) {
++                                ViewGroup parent = (ViewGroup) mAdViewLayout.getParent();
++                                if (parent != null) {
++                                    parent.removeView(mAdViewLayout);
++                                } else if (mViewGroup != null) {
++                                    mViewGroup.removeView(mAdViewLayout);
++                                }
++                                mAdViewLayout.removeView(adView);
++                            }
+                             adView.destroy();
+                             mAdView = null;
+ 
+@@ -346,8 +445,15 @@ public class BannerExecutor extends Executor {
+                     notifyListeners(BannerAdPluginEvents.AdPaid.getWebEventName(), revenueData);
+                 });
+ 
+-                // Add AdViewLayout top of the WebView
+-                mViewGroup.addView(mAdViewLayout);
+-            });
++                if (mAdViewLayout.getParent() != targetViewGroup) {
++                    if (mAdViewLayout.getParent() != null) {
++                        ((ViewGroup) mAdViewLayout.getParent()).removeView(mAdViewLayout);
++                    }
++                    targetViewGroup.addView(mAdViewLayout);
++                }
++            } catch (Throwable t) {
++                Log.e(logTag, "Error in createNewAdView UI thread: " + t.getMessage(), t);
++            }
++        });
+     }
+ }

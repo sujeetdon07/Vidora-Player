@@ -146,8 +146,13 @@
   <!-- ===================================================== -->
   <!-- MAIN DISPLAY SCENE (LOCAL FOLDERS)                    -->
   <!-- ===================================================== -->
-  <main class="content-panel" #contentPanel>
-    
+  <main
+    class="content-panel"
+    #contentPanel
+    [class.has-music-bar]="musicService.currentTrack() && !folderSelectionMode()"
+    [class.has-resume-fab]="!!lastPlayedResumeVideo() && !folderSelectionMode()"
+  >
+
     <!-- ========================================================= -->
     <!-- TOP ADMOB NATIVE VIDEO AD (REQUIREMENT 1)                 -->
     <!-- Displayed between header/nav bar and the first folder     -->
@@ -155,6 +160,55 @@
     <div class="home-ad-container top-ad">
       <app-native-ad-card slotId="home_top_native" />
     </div>
+
+    <!-- Video Access Permission Banner / Recovery Card (Android 14+ Partial or Denied) -->
+    @if (videoPermissionState() === 'GRANTED_PARTIAL' && !partialPermBannerDismissed()) {
+      <section class="video-perm-banner" role="region" aria-label="Limited video access">
+        <div class="vpb-text">
+          <strong>Limited Video Access</strong>
+          <span>Only selected videos are visible. Add more or switch to Allow all.</span>
+        </div>
+        <div class="vpb-actions">
+          <button type="button" class="vpb-btn primary" (click)="manageVideoAccess(false)">Select / Allow All</button>
+          <button type="button" class="vpb-btn ghost" (click)="manageVideoAccess(true)">Settings</button>
+          <button type="button" class="vpb-close" (click)="dismissPartialPermBanner()" aria-label="Dismiss">✕</button>
+        </div>
+      </section>
+    } @else if (videoPermissionState() === 'DENIED' && folders().length === 0) {
+      <section class="video-perm-empty-card" role="region" aria-label="Video permission required">
+        <div class="vpe-icon">
+          <vidora-icon name="video_library" [size]="34"></vidora-icon>
+        </div>
+        <h3>Allow Video Access</h3>
+        <p>
+          @if (videoPermPermanentlyDenied()) {
+            Video permission is turned off. Open App Settings → Permissions → Photos and videos → Always allow all.
+          } @else {
+            Grant video access so VidoVista can organize folders and play all videos on your device.
+          }
+        </p>
+        <div class="vpe-btns">
+          <button type="button" class="vpb-btn primary" (click)="manageVideoAccess(videoPermPermanentlyDenied())">
+            {{ videoPermPermanentlyDenied() ? 'Open App Settings' : 'Allow Video Access' }}
+          </button>
+          @if (!videoPermPermanentlyDenied()) {
+            <button type="button" class="vpb-btn ghost" (click)="manageVideoAccess(true)">Open Settings</button>
+          }
+        </div>
+      </section>
+    } @else if (videoPermissionState() === 'DENIED' && folders().length > 0) {
+      <section class="video-perm-banner" role="region" aria-label="Video permission required">
+        <div class="vpb-text">
+          <strong>Video Access Needed</strong>
+          <span>Allow full video permission to scan new or updated folders.</span>
+        </div>
+        <div class="vpb-actions">
+          <button type="button" class="vpb-btn primary" (click)="manageVideoAccess(videoPermPermanentlyDenied())">
+            {{ videoPermPermanentlyDenied() ? 'Open Settings' : 'Allow Access' }}
+          </button>
+        </div>
+      </section>
+    }
 
     <!-- Vertical Folders List matching user reference image -->
     <div class="folders-list-section" [class.grid-mode]="layoutMode() === 'grid'">
@@ -288,6 +342,7 @@
       type="button" 
       class="continue-watch-fab" 
       [class.is-playing]="isCurrentlyPlaying()"
+      [class.has-music-bar]="musicService.currentTrack() && !folderSelectionMode()"
       (click)="playLastPlayedVideo()" 
       [title]="isCurrentlyPlaying() ? 'Pause playback' : ('Continue watching: ' + resumeVideo.title)"
       [attr.aria-label]="isCurrentlyPlaying() ? 'Pause playback' : 'Continue watching last video'"
@@ -300,6 +355,10 @@
         <vidora-icon name="play_arrow" class="fab-play-icon" [size]="46"></vidora-icon>
       }
     </button>
+  }
+
+  @if (!folderSelectionMode()) {
+    <app-bottom-nav activeTab="videos" />
   }
 
   <!-- ===================================================== -->
@@ -836,7 +895,7 @@
                       }
                     </div>
                     <span class="card-subtitle">
-                      {{ recycleBinCount() === 0 ? 'No deleted videos (30-day safe retention)' : recycleBinCount() + ' temporarily deleted ' + (recycleBinCount() === 1 ? 'video' : 'videos') }}
+                      {{ recycleBinCount() === 0 ? 'No deleted items (30-day safe retention)' : recycleBinCount() + ' temporarily deleted ' + (recycleBinCount() === 1 ? 'item' : 'items') }}
                     </span>
                   </div>
                 </div>
@@ -1253,7 +1312,7 @@
                   <h2 class="about-app-name">{{ appInfoService.appName() }}</h2>
                   <div class="about-version-badge">Version {{ appInfoService.version() }} (Build {{ appInfoService.buildNumber() }}-PROD)</div>
                   <p class="about-app-lead">
-                    Engineered with AndroidX Media3 ExoPlayer core &amp; high-performance hardware decoding pipelines for crystal clear 4K &amp; 8K media.
+                    All-in-one local media hub: 4K/8K Media3 video player, background Music Player with vinyl artwork, and WhatsApp Status Saver.
                   </p>
                 </div>
 
@@ -1261,22 +1320,22 @@
                   <div class="about-feature-card">
                     <span class="feature-card-icon">⚡</span>
                     <h4 class="feature-card-title">Media3 Engine</h4>
-                    <p class="feature-card-subtitle">Direct HW Acceleration</p>
+                    <p class="feature-card-subtitle">4K/8K &amp; Subtitle Studio</p>
                   </div>
                   <div class="about-feature-card">
-                    <span class="feature-card-icon">💬</span>
-                    <h4 class="feature-card-title">Subtitle Studio</h4>
-                    <p class="feature-card-subtitle">SRT, VTT, Embedded</p>
+                    <span class="feature-card-icon">🎵</span>
+                    <h4 class="feature-card-title">Music Player</h4>
+                    <p class="feature-card-subtitle">Background &amp; Sleep Timer</p>
                   </div>
                   <div class="about-feature-card">
-                    <span class="feature-card-icon">🎨</span>
-                    <h4 class="feature-card-title">Adaptive Colors</h4>
-                    <p class="feature-card-subtitle">36 Vibrant Themes</p>
+                    <span class="feature-card-icon">📥</span>
+                    <h4 class="feature-card-title">Status Saver</h4>
+                    <p class="feature-card-subtitle">WA &amp; Business Photos/Videos</p>
                   </div>
                   <div class="about-feature-card">
                     <span class="feature-card-icon">🛡️</span>
                     <h4 class="feature-card-title">100% Private</h4>
-                    <p class="feature-card-subtitle">Zero Data Collection</p>
+                    <p class="feature-card-subtitle">Vault &amp; 36 Vibrant Themes</p>
                   </div>
                 </div>
 
@@ -1450,12 +1509,12 @@
             @if (activeSettingModal() === 'privacy-policy') {
               <div class="subpage-container">
                 <div class="settings-group">
-                  <div class="group-title">PRIVACY POLICY (UPDATED SEPTEMBER 2026)</div>
+                  <div class="group-title">PRIVACY POLICY (UPDATED NOVEMBER 2026)</div>
                   <div class="privacy-subpage-card">
                     <div class="privacy-policy-section">
                       <h4 class="privacy-policy-heading">1. Local Media &amp; Offline Privacy</h4>
                       <p class="privacy-policy-text">
-                        VidoVista is built with a strict privacy-first foundation. The application operates primarily as a local media player. All video playback, audio processing, thumbnail caching, and subtitle parsing take place directly on your device. We do not upload, copy, index, or stream your personal media files to any remote server or cloud infrastructure.
+                        VidoVista is built with a strict privacy-first foundation. The application operates primarily as a local media player. All video playback, offline music playback, WhatsApp status previews &amp; saves, thumbnail caching, and subtitle parsing take place directly on your device. We do not upload, copy, index, or stream your personal media files to any remote server or cloud infrastructure.
                       </p>
                     </div>
 
@@ -1464,11 +1523,13 @@
                       <p class="privacy-policy-text">
                         To discover and play media files stored on your device, VidoVista requests system permissions appropriate for your Android OS version:
                         <br><br>
-                        • <strong>READ_MEDIA_VIDEO (Android 13+ / API 33+)</strong>: Grants access to query video files and metadata from Android's MediaStore.
+                        • <strong>READ_MEDIA_VIDEO &amp; READ_MEDIA_AUDIO (Android 13+ / API 33+)</strong>: Grants access to query local video and music files/metadata from Android's MediaStore.
                         <br>
-                        • <strong>READ_EXTERNAL_STORAGE (Android 12 and below)</strong>: Allows reading local media files on earlier Android releases.
+                        • <strong>FOREGROUND_SERVICE_MEDIA_PLAYBACK &amp; POST_NOTIFICATIONS</strong>: Powers seamless background music &amp; audio playback and displays optional lock-screen media controls.
                         <br>
-                        • <strong>MANAGE_EXTERNAL_STORAGE (Android 11+)</strong>: Used exclusively when granted to power advanced file management features—including the built-in 30-day Safe Recycle Bin, Secure Video Vault file isolation, moving or restoring videos between folders, file renaming, and permanent deletion.
+                        • <strong>READ_EXTERNAL_STORAGE (Android 12 and below)</strong>: Allows reading local video, audio, and legacy status media files on earlier Android releases.
+                        <br>
+                        • <strong>Storage Access Framework (SAF) &amp; Scoped MediaStore (Android 10+)</strong>: Powers safe user-selected access to the WhatsApp / WA Business <code>.Statuses</code> folder for previewing and saving statuses locally, alongside the 30-day Safe Recycle Bin, Secure Video Vault, moving or restoring videos, file renaming, and deletion via privacy-friendly Android APIs.
                         <br><br>
                         These permissions are utilized strictly for user-directed file operations and offline playback.
                       </p>
@@ -1576,7 +1637,7 @@
               <div class="perm-status-banner">
                 <div class="perm-banner-left">
                   <span class="status-glowing-dot"></span>
-                  <span class="perm-banner-text">{{ t('modals.storageGranted', 'Access to local video directories granted') }}</span>
+                  <span class="perm-banner-text">{{ t('modals.storageGranted', 'Access to local videos, music & saved status storage granted') }}</span>
                 </div>
                 <span class="perm-active-badge">{{ t('theme.active', 'Active') }}</span>
               </div>
@@ -1619,6 +1680,28 @@
                   <div class="action-card-text">
                     <span class="action-card-title">{{ t('modals.clearCache', 'Clear App Cache') }}</span>
                     <span class="action-card-subtitle">{{ t('modals.clearCacheSubtitle', 'Free up thumbnail and metadata cache safely') }}</span>
+                  </div>
+                </div>
+                <span class="action-chevron">›</span>
+              </div>
+
+              <!-- Manage Video Access Permissions Action -->
+              <div class="dialog-action-card" (click)="manageVideoAccess(videoPermissionState() === 'DENIED' && videoPermPermanentlyDenied())">
+                <div class="action-card-left">
+                  <div class="action-icon-badge blue-badge">
+                    <vidora-icon name="folder_open" [size]="18"></vidora-icon>
+                  </div>
+                  <div class="action-card-text">
+                    <span class="action-card-title">Manage Video Access</span>
+                    <span class="action-card-subtitle">
+                      @if (videoPermissionState() === 'GRANTED_FULL') {
+                        All device videos allowed (tap to adjust in Settings)
+                      } @else if (videoPermissionState() === 'GRANTED_PARTIAL') {
+                        Limited selection active — tap to select more or Allow all
+                      } @else {
+                        Permission denied — tap to allow or open App Settings
+                      }
+                    </span>
                   </div>
                 </div>
                 <span class="action-chevron">›</span>
@@ -2115,7 +2198,7 @@
               </div>
               <div class="dialog-header-text">
                 <h3 class="dialog-title">Privacy Policy</h3>
-                <p class="dialog-subtitle">Last Updated: September 2026</p>
+                <p class="dialog-subtitle">Last Updated: November 2026</p>
               </div>
               <button type="button" class="dialog-close-btn dialog-close-btn-themed" (click)="closeSettingModal()" aria-label="Close">
                 ✕
@@ -2130,7 +2213,7 @@
               <div class="privacy-policy-section">
                 <h4 class="privacy-policy-heading">1. Local Media &amp; Offline Privacy</h4>
                 <p class="privacy-policy-text">
-                  VidoVista is built with a strict privacy-first foundation. The application operates primarily as a local media player. All video playback, audio processing, thumbnail caching, and subtitle parsing take place directly on your device. We do not upload, copy, index, or stream your personal media files to any remote server or cloud infrastructure.
+                  VidoVista is built with a strict privacy-first foundation. The application operates primarily as a local media player. All video playback, offline music playback, WhatsApp status previews &amp; saves, thumbnail caching, and subtitle parsing take place directly on your device. We do not upload, copy, index, or stream your personal media files to any remote server or cloud infrastructure.
                 </p>
               </div>
 
@@ -2140,11 +2223,13 @@
                 <p class="privacy-policy-text">
                   To discover and play media files stored on your device, VidoVista requests system permissions appropriate for your Android OS version:
                   <br><br>
-                  • <strong>READ_MEDIA_VIDEO (Android 13+ / API 33+)</strong>: Grants access to query video files and metadata from Android's MediaStore.
+                  • <strong>READ_MEDIA_VIDEO &amp; READ_MEDIA_AUDIO (Android 13+ / API 33+)</strong>: Grants access to query local video and music files/metadata from Android's MediaStore.
                   <br>
-                  • <strong>READ_EXTERNAL_STORAGE (Android 12 and below)</strong>: Allows reading local media files on earlier Android releases.
+                  • <strong>FOREGROUND_SERVICE_MEDIA_PLAYBACK &amp; POST_NOTIFICATIONS</strong>: Powers seamless background music &amp; audio playback and displays optional lock-screen media controls.
                   <br>
-                  • <strong>MANAGE_EXTERNAL_STORAGE (Android 11+)</strong>: Used exclusively when granted to power advanced file management features—including the built-in 30-day Safe Recycle Bin, Secure Video Vault file isolation, moving or restoring videos between folders, file renaming, and permanent deletion.
+                  • <strong>READ_EXTERNAL_STORAGE (Android 12 and below)</strong>: Allows reading local video, audio, and legacy status media files on earlier Android releases.
+                  <br>
+                  • <strong>Storage Access Framework (SAF) &amp; Scoped MediaStore (Android 10+)</strong>: Powers safe user-selected access to the WhatsApp / WA Business <code>.Statuses</code> folder for previewing and saving statuses locally, alongside the 30-day Safe Recycle Bin, Secure Video Vault, moving or restoring videos, file renaming, and deletion via privacy-friendly Android APIs.
                   <br><br>
                   These permissions are utilized strictly for user-directed file operations and offline playback.
                 </p>
@@ -2483,7 +2568,7 @@
                 <h2 class="about-app-name">{{ appInfoService.appName() }}</h2>
                 <div class="about-version-badge">Version {{ appInfoService.version() }} (Build {{ appInfoService.buildNumber() }}-PROD)</div>
                 <p class="about-app-lead">
-                  Engineered with AndroidX Media3 ExoPlayer core &amp; high-performance hardware decoding pipelines for crystal clear 4K &amp; 8K media.
+                  All-in-one local media hub: 4K/8K Media3 video player, background Music Player with vinyl artwork, and WhatsApp Status Saver.
                 </p>
               </div>
 
@@ -2493,28 +2578,28 @@
                 <div class="about-feature-card">
                   <span class="feature-card-icon">⚡</span>
                   <h4 class="feature-card-title">Media3 Engine</h4>
-                  <p class="feature-card-subtitle">Direct HW Acceleration</p>
+                  <p class="feature-card-subtitle">4K/8K &amp; Subtitle Studio</p>
                 </div>
 
                 <!-- Feature 2 -->
                 <div class="about-feature-card">
-                  <span class="feature-card-icon">💬</span>
-                  <h4 class="feature-card-title">Subtitle Studio</h4>
-                  <p class="feature-card-subtitle">SRT, VTT, Sync Delay</p>
+                  <span class="feature-card-icon">🎵</span>
+                  <h4 class="feature-card-title">Music Player</h4>
+                  <p class="feature-card-subtitle">Background &amp; Sleep Timer</p>
                 </div>
 
                 <!-- Feature 3 -->
                 <div class="about-feature-card">
-                  <span class="feature-card-icon">🎨</span>
-                  <h4 class="feature-card-title">Adaptive Colors</h4>
-                  <p class="feature-card-subtitle">36 Vibrant Themes</p>
+                  <span class="feature-card-icon">📥</span>
+                  <h4 class="feature-card-title">Status Saver</h4>
+                  <p class="feature-card-subtitle">WA &amp; Business Photos/Videos</p>
                 </div>
 
                 <!-- Feature 4 -->
                 <div class="about-feature-card">
                   <span class="feature-card-icon">🔒</span>
-                  <h4 class="feature-card-title">Secure Video Vault</h4>
-                  <p class="feature-card-subtitle">Biometric &amp; PIN Lock</p>
+                  <h4 class="feature-card-title">Vault &amp; Themes</h4>
+                  <p class="feature-card-subtitle">Biometric Lock &amp; 36 Colors</p>
                 </div>
               </div>
 

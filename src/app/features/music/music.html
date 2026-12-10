@@ -1,0 +1,2698 @@
+<div class="music-page" [class.theme-light]="isLight()" [class.theme-dark]="!isLight()"
+  [class.theme-amoled]="isAmoled()">
+  <!-- Top Header -->
+  @if (selectionMode()) {
+  <header class="music-header selection-header">
+    <div class="header-left">
+      <button type="button" class="back-btn-header m3-icon-btn" (click)="exitSelectionMode()"
+        aria-label="Exit selection">
+        <vidora-icon name="close"></vidora-icon>
+      </button>
+      <div class="header-title-group">
+        <h1>{{ selectedCount() }} selected</h1>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="action-icon-btn m3-icon-btn" (click)="toggleSelectAll()"
+        [attr.aria-label]="isAllSelected() ? 'Deselect all' : 'Select all'"
+        [title]="isAllSelected() ? 'Deselect All' : 'Select All'">
+        <vidora-icon [name]="isAllSelected() ? 'check_box' : 'select_all'"></vidora-icon>
+      </button>
+    </div>
+  </header>
+  } @else {
+  <header class="music-header">
+    @if (searchActive()) {
+    <div class="search-header-row">
+      <button type="button" class="action-icon-btn m3-icon-btn" (click)="toggleSearch(false)" aria-label="Close search">
+        <vidora-icon name="arrow_back"></vidora-icon>
+      </button>
+      <input type="text" class="music-search-input" placeholder="Search songs, artists, albums..."
+        [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" autofocus />
+      @if (searchQuery()) {
+      <button type="button" class="action-icon-btn m3-icon-btn" (click)="searchQuery.set('')" aria-label="Clear search">
+        <vidora-icon name="close"></vidora-icon>
+      </button>
+      }
+    </div>
+    } @else {
+    <div class="header-left">
+      <button type="button" class="back-btn-header m3-icon-btn" (click)="goBack()" aria-label="Go back">
+        <vidora-icon name="arrow_back"></vidora-icon>
+      </button>
+      <div class="header-title-group">
+        <h1>{{ selectedSmartPlaylist()?.name || selectedPlaylist()?.name || selectedGroupTitle() || 'Music Player' }}
+        </h1>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="action-icon-btn m3-icon-btn" (click)="toggleSearch(true)" aria-label="Search music"
+        title="Search">
+        <vidora-icon name="search"></vidora-icon>
+      </button>
+      <button type="button" class="action-icon-btn m3-icon-btn" (click)="openSortSheet()" aria-label="Sort and filter"
+        title="Sort & Filter">
+        <vidora-icon name="sort"></vidora-icon>
+      </button>
+      <button type="button" class="action-icon-btn m3-icon-btn" (click)="cycleSurfaceTheme()"
+        aria-label="Switch theme mode" title="Switch AMOLED / Dark / Light">
+        <vidora-icon name="palette"></vidora-icon>
+      </button>
+      <button type="button" class="action-icon-btn m3-icon-btn" (click)="rescan()" aria-label="Rescan music"
+        title="Rescan Library">
+        <vidora-icon name="refresh" [class.spin-icon]="musicService.isScanning()"></vidora-icon>
+      </button>
+    </div>
+    }
+  </header>
+  }
+
+  @if (!musicService.hasPermission()) {
+  <!-- Audio Permission Card -->
+  <main class="music-content">
+    @if (!nowPlayingOpen()) {
+    <div class="page-ad-container top-ad">
+      <app-native-ad-card slotId="music_perm_top_native" />
+    </div>
+    }
+
+    <section class="permission-card">
+      <div class="perm-icon-bubble">
+        <vidora-icon name="headphones" [size]="40"></vidora-icon>
+      </div>
+      <h2>Allow Music &amp; Audio Access</h2>
+      <p>
+        @if (musicService.permissionPermanentlyDenied()) {
+          Audio permission was turned off. Open App Settings → Permissions → Music and audio → Allow, then return here.
+        } @else {
+          Grant audio permission so VidoVista can organize your MP3, M4A, FLAC, and WAV songs and play them in the
+          background with lock-screen controls.
+        }
+      </p>
+      <button type="button" class="m3-btn-filled grant-music-btn" (click)="grantPermission()">
+        <vidora-icon [name]="musicService.permissionPermanentlyDenied() ? 'settings' : 'music_note'" [size]="18"></vidora-icon>
+        <span>{{ musicService.permissionPermanentlyDenied() ? 'Open App Settings' : 'Allow Audio Access' }}</span>
+      </button>
+      @if (!musicService.permissionPermanentlyDenied()) {
+        <button type="button" class="m3-btn-text perm-settings-link" (click)="openAudioSettings()">
+          Manage in App Settings
+        </button>
+      }
+    </section>
+  </main>
+  } @else {
+  <!-- Slideable Library Navigation Tabs -->
+  @if (!selectedGroupTracks() && !selectedPlaylist() && !selectedSmartPlaylist()) {
+  <nav class="music-tabs-bar" role="tablist" aria-label="Music sections">
+    <button type="button" role="tab" data-music-tab="home" class="tab-chip" [class.active]="activeTab() === 'home'"
+      [attr.aria-selected]="activeTab() === 'home'" (click)="switchTab('home')">
+      <vidora-icon name="home" [size]="15"></vidora-icon>
+      <span>Home</span>
+    </button>
+    <button type="button" role="tab" data-music-tab="songs" class="tab-chip" [class.active]="activeTab() === 'songs'"
+      [attr.aria-selected]="activeTab() === 'songs'" (click)="switchTab('songs')">
+      <vidora-icon name="music_note" [size]="15"></vidora-icon>
+      <span>Songs</span>
+    </button>
+    <button type="button" role="tab" data-music-tab="albums" class="tab-chip" [class.active]="activeTab() === 'albums'"
+      [attr.aria-selected]="activeTab() === 'albums'" (click)="switchTab('albums')">
+      <vidora-icon name="album" [size]="15"></vidora-icon>
+      <span>Albums</span>
+    </button>
+    <button type="button" role="tab" data-music-tab="artists" class="tab-chip"
+      [class.active]="activeTab() === 'artists'" [attr.aria-selected]="activeTab() === 'artists'"
+      (click)="switchTab('artists')">
+      <vidora-icon name="person" [size]="15"></vidora-icon>
+      <span>Artists</span>
+    </button>
+    @if (musicService.genres().length > 0) {
+    <button type="button" role="tab" data-music-tab="genres" class="tab-chip" [class.active]="activeTab() === 'genres'"
+      [attr.aria-selected]="activeTab() === 'genres'" (click)="switchTab('genres')">
+      <vidora-icon name="category" [size]="15"></vidora-icon>
+      <span>Genres</span>
+    </button>
+    }
+    <button type="button" role="tab" data-music-tab="folders" class="tab-chip"
+      [class.active]="activeTab() === 'folders'" [attr.aria-selected]="activeTab() === 'folders'"
+      (click)="switchTab('folders')">
+      <vidora-icon name="folder" [size]="15"></vidora-icon>
+      <span>Folders</span>
+    </button>
+    <button type="button" role="tab" data-music-tab="playlists" class="tab-chip"
+      [class.active]="activeTab() === 'playlists'" [attr.aria-selected]="activeTab() === 'playlists'"
+      (click)="switchTab('playlists')">
+      <vidora-icon name="queue_music" [size]="15"></vidora-icon>
+      <span>Playlists</span>
+    </button>
+    <button type="button" role="tab" data-music-tab="favorites" class="tab-chip"
+      [class.active]="activeTab() === 'favorites'" [attr.aria-selected]="activeTab() === 'favorites'"
+      (click)="switchTab('favorites')">
+      <vidora-icon name="favorite" [size]="15"></vidora-icon>
+      <span>Favorites</span>
+    </button>
+  </nav>
+  }
+
+  <!-- Swipeable Main Scroll Area -->
+  <main class="music-content" [class.with-mini-player]="musicService.currentTrack() !== null"
+    [class.with-selection-bar]="selectionMode()" (touchstart)="onContentTouchStart($event)"
+    (touchend)="onContentTouchEnd($event)">
+    <!-- Top Native Ad -->
+    @if (!nowPlayingOpen()) {
+    <div class="page-ad-container top-ad">
+      <app-native-ad-card slotId="music_top_native" />
+    </div>
+    }
+
+    @if (musicService.isScanning() && musicService.tracks().length === 0) {
+    <div class="music-empty-state">
+      <div class="loading-spinner"></div>
+      <h3>Scanning your music library…</h3>
+      <p>Finding songs, albums, and folders on your device</p>
+    </div>
+    } @else if (activeGroupDisplayedTracks(); as groupTracks) {
+    <!-- Drilldown: Album / Artist / Folder / Genre -->
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      @if (selectedAlbum(); as alb) {
+      <section class="detail-hero-card">
+        <div class="hero-art-square">
+          @if (musicService.getAlbumArtwork(alb); as albArt) {
+          <img [src]="albArt" alt="" />
+          } @else {
+          <div class="hero-art-fallback"><vidora-icon name="album" [size]="42"></vidora-icon></div>
+          }
+        </div>
+        <div class="hero-meta">
+          <span class="hero-eyebrow">{{ alb.isCompilation ? 'COMPILATION ALBUM' : 'ALBUM' }}</span>
+          <h2>{{ alb.name }}</h2>
+          <p class="hero-sub">{{ alb.artist }}</p>
+          <p class="hero-stats">
+            {{ alb.tracks.length }} {{ alb.tracks.length === 1 ? 'song' : 'songs' }}
+            @if (alb.year) { · {{ alb.year }} }
+            · {{ getHeroDurationLabel(alb.totalDuration) }}
+          </p>
+        </div>
+      </section>
+      } @else if (selectedArtist(); as art) {
+      <section class="detail-hero-card">
+        <div class="hero-art-square circle">
+          @if (art.artworkSrc) {
+          <img [src]="art.artworkSrc" alt="" />
+          } @else {
+          <div class="hero-art-fallback"><vidora-icon name="person" [size]="42"></vidora-icon></div>
+          }
+        </div>
+        <div class="hero-meta">
+          <span class="hero-eyebrow">ARTIST</span>
+          <h2>{{ art.name }}</h2>
+          <p class="hero-stats">
+            {{ art.albumCount }} {{ art.albumCount === 1 ? 'Album' : 'Albums' }} ·
+            {{ art.tracks.length }} {{ art.tracks.length === 1 ? 'Song' : 'Songs' }} ·
+            {{ getHeroDurationLabel(art.totalDuration) }}
+          </p>
+        </div>
+      </section>
+
+      @if (art.albums.length > 0) {
+      <section class="dash-section">
+        <div class="dash-section-head">
+          <h3>Albums by {{ art.name }}</h3>
+        </div>
+        <div class="dash-carousel artist-albums-strip">
+          @for (subAlb of art.albums; track subAlb.id) {
+          <div class="dash-square-card" (click)="openAlbumDetail(subAlb)">
+            <div class="dsc-art">
+              @if (musicService.getAlbumArtwork(subAlb); as subArt) {
+              <img [src]="subArt" alt="" loading="lazy" />
+              } @else {
+              <div class="dsc-fallback"><vidora-icon name="album" [size]="28"></vidora-icon></div>
+              }
+            </div>
+            <h4>{{ subAlb.name }}</h4>
+            <p>{{ subAlb.tracks.length }} {{ subAlb.tracks.length === 1 ? 'song' : 'songs' }}</p>
+          </div>
+          }
+        </div>
+      </section>
+      }
+      }
+
+      <div class="list-toolbar three-col">
+        <button type="button" class="toolbar-pill primary" (click)="playAllCurrent(groupTracks)"
+          [disabled]="groupTracks.length === 0">
+          <vidora-icon name="play_arrow" [size]="18"></vidora-icon>
+          <span>Play All</span>
+        </button>
+        <button type="button" class="toolbar-pill tonal" (click)="shuffleList(groupTracks)"
+          [disabled]="groupTracks.length === 0">
+          <vidora-icon name="shuffle" [size]="17"></vidora-icon>
+          <span>Shuffle</span>
+        </button>
+        <button type="button" class="toolbar-pill outline" (click)="enterSelectionMode()"
+          [disabled]="groupTracks.length === 0">
+          <vidora-icon name="check_box" [size]="17"></vidora-icon>
+          <span>Select</span>
+        </button>
+      </div>
+
+      <app-music-track-list [tracks]="groupTracks" [currentTrackId]="musicService.currentTrack()?.id ?? null"
+        [isPlaying]="musicService.isPlaying()" [selectionMode]="selectionMode()" [selectedIds]="selectedTrackIds()"
+        [showTrackNumber]="selectedGroupType() === 'album'" (trackClick)="playTrack($event, groupTracks)"
+        (trackLongPress)="enterSelectionMode($event)" (trackSelectToggle)="toggleTrackSelection($event)"
+        (favoriteToggle)="toggleFavorite($event.id, $event.event)"
+        (menuOpen)="openTrackMenu($event.track, $event.event)" />
+    </div>
+    } @else if (selectedPlaylist(); as openPl) {
+    <!-- Drilldown: Playlist Detail -->
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      @let collage = musicService.getPlaylistArtworkCollage(openPl);
+      <section class="detail-hero-card">
+        <div class="hero-art-square">
+          @if (collage.length >= 4) {
+          <div class="collage-2x2">
+            @for (imgSrc of collage; track $index) {
+            <img [src]="imgSrc" alt="" />
+            }
+          </div>
+          } @else if (collage.length > 0) {
+          <img [src]="collage[0]" alt="" />
+          } @else {
+          <div class="hero-art-fallback"><vidora-icon name="queue_music" [size]="40"></vidora-icon></div>
+          }
+        </div>
+        <div class="hero-meta">
+          <span class="hero-eyebrow">PLAYLIST</span>
+          <h2>{{ openPl.name }}</h2>
+          <p class="hero-stats">
+            {{ openPl.tracks.length }} {{ openPl.tracks.length === 1 ? 'song' : 'songs' }}
+            @if (openPl.tracks.length > 0) {
+            · {{ getHeroDurationLabel(musicService.getPlaylistTotalDuration(openPl)) }}
+            }
+          </p>
+          <div class="hero-mini-actions">
+            <button type="button" class="hero-action-chip" (click)="openAddSongsPicker()">
+              <vidora-icon name="add" [size]="14"></vidora-icon>
+              <span>Add Songs</span>
+            </button>
+            <button type="button" class="hero-action-chip" (click)="openRenamePlaylistModal(openPl)">
+              <vidora-icon name="edit" [size]="14"></vidora-icon>
+              <span>Rename</span>
+            </button>
+            @if (openPl.tracks.length > 0) {
+            <button type="button" class="hero-action-chip" (click)="exportManualPlaylistM3u(openPl, $event)">
+              <vidora-icon name="download" [size]="14"></vidora-icon>
+              <span>Export M3U</span>
+            </button>
+            <button type="button" class="hero-action-chip" (click)="clearOpenPlaylist()">
+              <span>Clear</span>
+            </button>
+            }
+            <button type="button" class="hero-action-chip danger" (click)="requestDeletePlaylist(openPl)">
+              <vidora-icon name="delete" [size]="14"></vidora-icon>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      @if (activePlaylistDisplayedTracks().length === 0) {
+      <div class="music-empty-state">
+        <div class="empty-bubble">
+          <vidora-icon name="queue_music" [size]="36"></vidora-icon>
+        </div>
+        <h3>Playlist is Empty</h3>
+        <p>Add tracks to this playlist right now or tap ⋮ on any song across your library.</p>
+        <button type="button" class="m3-btn-filled" style="margin-top: 8px;" (click)="openAddSongsPicker()">
+          <vidora-icon name="add" [size]="18"></vidora-icon>
+          <span>Add Songs</span>
+        </button>
+      </div>
+      } @else {
+      @let plTracks = activePlaylistDisplayedTracks();
+      <div class="list-toolbar three-col">
+        <button type="button" class="toolbar-pill primary" (click)="playAllCurrent(plTracks)">
+          <vidora-icon name="play_arrow" [size]="18"></vidora-icon>
+          <span>Play All</span>
+        </button>
+        <button type="button" class="toolbar-pill tonal" (click)="shuffleList(plTracks)">
+          <vidora-icon name="shuffle" [size]="17"></vidora-icon>
+          <span>Shuffle</span>
+        </button>
+        <button type="button" class="toolbar-pill outline" (click)="enterSelectionMode()">
+          <vidora-icon name="check_box" [size]="17"></vidora-icon>
+          <span>Select</span>
+        </button>
+      </div>
+
+      <app-music-track-list [tracks]="plTracks" [currentTrackId]="musicService.currentTrack()?.id ?? null"
+        [isPlaying]="musicService.isPlaying()" [selectionMode]="selectionMode()" [selectedIds]="selectedTrackIds()"
+        [allowPlaylistRemove]="true" (trackClick)="playTrack($event, plTracks)"
+        (trackLongPress)="enterSelectionMode($event)" (trackSelectToggle)="toggleTrackSelection($event)"
+        (playlistRemove)="removeTrackFromOpenPlaylist($event.track, $event.event)"
+        (menuOpen)="openTrackMenu($event.track, $event.event)" />
+      }
+    </div>
+    } @else if (selectedSmartPlaylist(); as openSmart) {
+    <!-- Drilldown: Smart Playlist Dynamic View -->
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      @let smartTracks = activeSmartPlaylistTracks();
+      <section class="detail-hero-card">
+        <div class="hero-art-square">
+          <div class="hero-art-fallback"><vidora-icon name="auto_awesome" [size]="40"></vidora-icon></div>
+        </div>
+        <div class="hero-meta">
+          <span class="hero-eyebrow">{{ openSmart.isBuiltIn ? 'SMART PLAYLIST' : 'CUSTOM SMART PLAYLIST' }}</span>
+          <h2>{{ openSmart.name }}</h2>
+          <p class="hero-sub">{{ describeSmartPlaylist(openSmart) }}</p>
+          <p class="hero-stats">{{ smartTracks.length }} {{ smartTracks.length === 1 ? 'song' : 'songs' }}</p>
+          @if (!openSmart.isBuiltIn) {
+          <div class="hero-mini-actions">
+            <button type="button" class="hero-action-chip" (click)="openEditSmartPlaylistBuilder(openSmart)">
+              <vidora-icon name="edit" [size]="14"></vidora-icon>
+              <span>Edit Rules</span>
+            </button>
+            <button type="button" class="hero-action-chip danger" (click)="deleteCustomSmartPlaylist(openSmart)">
+              <vidora-icon name="delete" [size]="14"></vidora-icon>
+              <span>Delete</span>
+            </button>
+          </div>
+          }
+        </div>
+      </section>
+
+      @if (smartTracks.length === 0) {
+      <div class="music-empty-state">
+        <div class="empty-bubble">
+          <vidora-icon name="auto_awesome" [size]="36"></vidora-icon>
+        </div>
+        <h3>No Matching Songs</h3>
+        <p>This smart playlist updates automatically as you listen, favorite tracks, or adjust its rules.</p>
+      </div>
+      } @else {
+      <div class="list-toolbar three-col">
+        <button type="button" class="toolbar-pill primary" (click)="playAllCurrent(smartTracks)">
+          <vidora-icon name="play_arrow" [size]="18"></vidora-icon>
+          <span>Play All</span>
+        </button>
+        <button type="button" class="toolbar-pill tonal" (click)="shuffleList(smartTracks)">
+          <vidora-icon name="shuffle" [size]="17"></vidora-icon>
+          <span>Shuffle</span>
+        </button>
+        <button type="button" class="toolbar-pill outline" (click)="enterSelectionMode()">
+          <vidora-icon name="check_box" [size]="17"></vidora-icon>
+          <span>Select</span>
+        </button>
+      </div>
+
+      <app-music-track-list [tracks]="smartTracks" [currentTrackId]="musicService.currentTrack()?.id ?? null"
+        [isPlaying]="musicService.isPlaying()" [selectionMode]="selectionMode()" [selectedIds]="selectedTrackIds()"
+        (trackClick)="playTrack($event, smartTracks)" (trackLongPress)="enterSelectionMode($event)"
+        (trackSelectToggle)="toggleTrackSelection($event)" (favoriteToggle)="toggleFavorite($event.id, $event.event)"
+        (menuOpen)="openTrackMenu($event.track, $event.event)" />
+      }
+    </div>
+    } @else if (activeTab() === 'home') {
+    <!-- TASK 1: PREMIUM MUSIC HOME DASHBOARD -->
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      @if (musicService.tracks().length === 0) {
+      <div class="music-empty-state">
+        <div class="empty-bubble">
+          <vidora-icon name="music_note" [size]="36"></vidora-icon>
+        </div>
+        <h3>Your Music Library is Empty</h3>
+        <p>Add MP3, M4A, FLAC, or WAV files to your device storage and tap Refresh above.</p>
+      </div>
+      } @else {
+      <!-- Greeting & Quick Stats Header -->
+      <section class="dash-hero-banner">
+        <div class="dash-greeting">
+          <span class="dash-eyebrow">OFFLINE HI-FI AUDIO</span>
+          <h2>{{ getGreetingTitle() }}</h2>
+          <p>
+            {{ musicService.tracks().length }} songs · {{ musicService.albums().length }} albums ·
+            {{ getHeroDurationLabel(musicService.totalLibraryDuration()) }}
+          </p>
+        </div>
+        <div class="dash-hero-ctas">
+          <button type="button" class="toolbar-pill primary" (click)="shuffleAll()">
+            <vidora-icon name="shuffle" [size]="17"></vidora-icon>
+            <span>Shuffle All</span>
+          </button>
+          <button type="button" class="toolbar-pill tonal" (click)="switchTab('songs')">
+            <vidora-icon name="music_note" [size]="17"></vidora-icon>
+            <span>All Songs</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Continue Listening Card -->
+      @if (musicService.currentTrack(); as curTrack) {
+      <section class="dash-continue-card" (click)="openNowPlaying()">
+        <div class="dcc-art">
+          @if (musicService.getTrackArtwork(curTrack); as cArt) {
+          <img [src]="cArt" alt="" />
+          } @else {
+          <div class="dsc-fallback"><vidora-icon name="music_note" [size]="24"></vidora-icon></div>
+          }
+        </div>
+        <div class="dcc-body">
+          <span class="dcc-label">CONTINUE LISTENING</span>
+          <h4>{{ curTrack.title }}</h4>
+          <p>{{ curTrack.artist }}</p>
+          <div class="dcc-progress-track">
+            <div class="dcc-progress-fill" [style.width.%]="musicService.progressPercent()"></div>
+          </div>
+        </div>
+        <button type="button" class="dcc-play-btn" (click)="musicService.togglePlayPause(); $event.stopPropagation()"
+          [attr.aria-label]="musicService.isPlaying() ? 'Pause' : 'Play'">
+          <vidora-icon [name]="musicService.isPlaying() ? 'pause' : 'play_arrow'" [size]="22"></vidora-icon>
+        </button>
+      </section>
+      }
+
+      <!-- Quick Access Shortcuts -->
+      <section class="dash-shortcuts-grid">
+        <button type="button" class="shortcut-tile" (click)="switchTab('songs')">
+          <div class="st-icon accent-violet"><vidora-icon name="music_note" [size]="20"></vidora-icon></div>
+          <span class="st-label">All Songs</span>
+          <span class="st-count">{{ musicService.tracks().length }}</span>
+        </button>
+        <button type="button" class="shortcut-tile" (click)="switchTab('favorites')">
+          <div class="st-icon accent-rose"><vidora-icon name="favorite" [size]="20"></vidora-icon></div>
+          <span class="st-label">Favorites</span>
+          <span class="st-count">{{ musicService.favoriteTracks().length }}</span>
+        </button>
+        <button type="button" class="shortcut-tile" (click)="switchTab('playlists')">
+          <div class="st-icon accent-indigo"><vidora-icon name="queue_music" [size]="20"></vidora-icon></div>
+          <span class="st-label">Playlists</span>
+          <span class="st-count">{{ musicService.playlists().length }}</span>
+        </button>
+        <button type="button" class="shortcut-tile" (click)="switchTab('folders')">
+          <div class="st-icon accent-amber"><vidora-icon name="folder" [size]="20"></vidora-icon></div>
+          <span class="st-label">Folders</span>
+          <span class="st-count">{{ musicService.folders().length }}</span>
+        </button>
+        <button type="button" class="shortcut-tile" (click)="switchTab('albums')">
+          <div class="st-icon accent-cyan"><vidora-icon name="album" [size]="20"></vidora-icon></div>
+          <span class="st-label">Albums</span>
+          <span class="st-count">{{ musicService.albums().length }}</span>
+        </button>
+        <button type="button" class="shortcut-tile" (click)="switchTab('artists')">
+          <div class="st-icon accent-emerald"><vidora-icon name="person" [size]="20"></vidora-icon></div>
+          <span class="st-label">Artists</span>
+          <span class="st-count">{{ musicService.artists().length }}</span>
+        </button>
+        <button type="button" class="shortcut-tile" (click)="openStatsModal()">
+          <div class="st-icon accent-violet"><vidora-icon name="bar_chart" [size]="20"></vidora-icon></div>
+          <span class="st-label">Statistics</span>
+          <span class="st-count">{{ formatListeningTime(musicService.analyticsService.totalListeningMs()) }}</span>
+        </button>
+        <button type="button" class="shortcut-tile" (click)="openBackupModal()">
+          <div class="st-icon accent-cyan"><vidora-icon name="backup" [size]="20"></vidora-icon></div>
+          <span class="st-label">Backup</span>
+          <span class="st-count">{{ musicService.playlists().length + musicService.favoriteIds().size }}</span>
+        </button>
+      </section>
+
+      <!-- Recently Played Carousel (real data only) -->
+      @if (musicService.recentlyPlayedTracks().length > 0) {
+      <section class="dash-section">
+        <div class="dash-section-head">
+          <h3>Recently Played</h3>
+        </div>
+        <div class="dash-carousel">
+          @for (track of musicService.recentlyPlayedTracks(); track track.id) {
+          <div class="dash-square-card" (click)="playTrack(track, musicService.recentlyPlayedTracks())">
+            <div class="dsc-art">
+              @if (musicService.getTrackArtwork(track); as rArt) {
+              <img [src]="rArt" alt="" loading="lazy" />
+              } @else {
+              <div class="dsc-fallback"><vidora-icon name="music_note" [size]="26"></vidora-icon></div>
+              }
+              <span class="dsc-play-overlay"><vidora-icon name="play_arrow" [size]="18"></vidora-icon></span>
+            </div>
+            <h4>{{ track.title }}</h4>
+            <p>{{ track.artist }}</p>
+          </div>
+          }
+        </div>
+      </section>
+      }
+
+      <!-- Most Played Carousel (real play counts only) -->
+      @if (musicService.mostPlayedTracks().length > 0) {
+      <section class="dash-section">
+        <div class="dash-section-head">
+          <h3>Most Played</h3>
+        </div>
+        <div class="dash-carousel">
+          @for (track of musicService.mostPlayedTracks(); track track.id) {
+          <div class="dash-square-card" (click)="playTrack(track, musicService.mostPlayedTracks())">
+            <div class="dsc-art">
+              @if (musicService.getTrackArtwork(track); as mArt) {
+              <img [src]="mArt" alt="" loading="lazy" />
+              } @else {
+              <div class="dsc-fallback"><vidora-icon name="graphic_eq" [size]="26"></vidora-icon></div>
+              }
+              <span class="dsc-count-badge">{{ musicService.getTrackPlayCount(track.id) }}x</span>
+            </div>
+            <h4>{{ track.title }}</h4>
+            <p>{{ track.artist }}</p>
+          </div>
+          }
+        </div>
+      </section>
+      }
+
+      <!-- Recently Added Carousel -->
+      @if (musicService.recentlyAddedTracks().length > 0) {
+      <section class="dash-section">
+        <div class="dash-section-head">
+          <h3>Recently Added</h3>
+          <button type="button" class="dash-see-all"
+            (click)="musicService.setSortFilter({ sortBy: 'dateAdded', sortDirection: 'desc' }); switchTab('songs')">See
+            all</button>
+        </div>
+        <div class="dash-carousel">
+          @for (track of musicService.recentlyAddedTracks(); track track.id) {
+          <div class="dash-square-card" (click)="playTrack(track, musicService.recentlyAddedTracks())">
+            <div class="dsc-art">
+              @if (musicService.getTrackArtwork(track); as aArt) {
+              <img [src]="aArt" alt="" loading="lazy" />
+              } @else {
+              <div class="dsc-fallback"><vidora-icon name="music_note" [size]="26"></vidora-icon></div>
+              }
+            </div>
+            <h4>{{ track.title }}</h4>
+            <p>{{ track.artist }}</p>
+          </div>
+          }
+        </div>
+      </section>
+      }
+
+      <!-- Albums Showcase -->
+      @if (musicService.albums().length > 0) {
+      <section class="dash-section">
+        <div class="dash-section-head">
+          <h3>Albums</h3>
+          <button type="button" class="dash-see-all" (click)="switchTab('albums')">See all</button>
+        </div>
+        <div class="dash-carousel">
+          @for (album of musicService.albums().slice(0, 12); track album.id) {
+          <div class="dash-square-card" (click)="openAlbumDetail(album)">
+            <div class="dsc-art">
+              @if (musicService.getAlbumArtwork(album); as albArt) {
+              <img [src]="albArt" alt="" loading="lazy" />
+              } @else {
+              <div class="dsc-fallback"><vidora-icon name="album" [size]="26"></vidora-icon></div>
+              }
+            </div>
+            <h4>{{ album.name }}</h4>
+            <p>{{ album.artist }}</p>
+          </div>
+          }
+        </div>
+      </section>
+      }
+
+      <!-- Artists Strip -->
+      @if (musicService.artists().length > 0) {
+      <section class="dash-section">
+        <div class="dash-section-head">
+          <h3>Artists</h3>
+          <button type="button" class="dash-see-all" (click)="switchTab('artists')">See all</button>
+        </div>
+        <div class="dash-carousel">
+          @for (artist of musicService.artists().slice(0, 12); track artist.name) {
+          <div class="dash-artist-card" (click)="openArtistDetail(artist)">
+            <div class="dac-avatar">
+              @if (artist.artworkSrc) {
+              <img [src]="artist.artworkSrc" alt="" loading="lazy" />
+              } @else {
+              <div class="dsc-fallback"><vidora-icon name="person" [size]="26"></vidora-icon></div>
+              }
+            </div>
+            <h4>{{ artist.name }}</h4>
+            <p>{{ artist.tracks.length }} {{ artist.tracks.length === 1 ? 'song' : 'songs' }}</p>
+          </div>
+          }
+        </div>
+      </section>
+      }
+
+      <!-- Playlists Quick Strip -->
+      @if (musicService.playlists().length > 0) {
+      <section class="dash-section">
+        <div class="dash-section-head">
+          <h3>Your Playlists</h3>
+          <button type="button" class="dash-see-all" (click)="switchTab('playlists')">Manage</button>
+        </div>
+        <div class="dash-carousel">
+          @for (pl of musicService.playlists().slice(0, 10); track pl.id) {
+          @let pCollage = musicService.getPlaylistArtworkCollage(pl);
+          <div class="dash-square-card" (click)="openPlaylist(pl)">
+            <div class="dsc-art">
+              @if (pCollage.length >= 4) {
+              <div class="collage-2x2">
+                @for (imgSrc of pCollage; track $index) {
+                <img [src]="imgSrc" alt="" loading="lazy" />
+                }
+              </div>
+              } @else if (pCollage.length > 0) {
+              <img [src]="pCollage[0]" alt="" loading="lazy" />
+              } @else {
+              <div class="dsc-fallback"><vidora-icon name="queue_music" [size]="26"></vidora-icon></div>
+              }
+            </div>
+            <h4>{{ pl.name }}</h4>
+            <p>{{ pl.tracks.length }} {{ pl.tracks.length === 1 ? 'song' : 'songs' }}</p>
+          </div>
+          }
+        </div>
+      </section>
+      }
+      }
+    </div>
+    } @else if (activeTab() === 'songs' || activeTab() === 'favorites') {
+    <!-- SONGS & FAVORITES -->
+    @let list = activeTab() === 'favorites' ? filteredFavorites() : filteredSongs();
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      @if (list.length === 0) {
+      <div class="music-empty-state">
+        <div class="empty-bubble">
+          <vidora-icon [name]="activeTab() === 'favorites' ? 'favorite' : 'music_note'" [size]="36"></vidora-icon>
+        </div>
+        <h3>{{ activeTab() === 'favorites' ? 'No Favorite Tracks Yet' : 'No Matching Songs' }}</h3>
+        <p>
+          {{ activeTab() === 'favorites'
+          ? 'Tap the heart icon on any song to bookmark your favorites here.'
+          : 'Try clearing active search/filters or tap Refresh.' }}
+        </p>
+        @if (musicService.sortFilter().formatFilter !== 'all' || musicService.sortFilter().hideShortClips) {
+        <button type="button" class="m3-btn-tonal" style="margin-top: 8px;" (click)="musicService.resetSortFilter()">
+          Reset Filters
+        </button>
+        }
+      </div>
+      } @else {
+      <div class="sort-status-bar">
+        <button type="button" class="sort-pill-btn" (click)="openSortSheet()">
+          <vidora-icon name="sort" [size]="15"></vidora-icon>
+          <span>{{ getActiveSortLabel() }}</span>
+          @if (musicService.sortFilter().formatFilter !== 'all') {
+          <span class="filter-badge">{{ musicService.sortFilter().formatFilter.toUpperCase() }}</span>
+          }
+          @if (musicService.sortFilter().hideShortClips) {
+          <span class="filter-badge">&gt;30s</span>
+          }
+        </button>
+        <button type="button" class="sort-pill-btn" (click)="enterSelectionMode()">
+          <vidora-icon name="check_box" [size]="15"></vidora-icon>
+          <span>Select</span>
+        </button>
+      </div>
+
+      <div class="list-toolbar">
+        <button type="button" class="toolbar-pill primary" (click)="shuffleList(list)">
+          <vidora-icon name="shuffle" [size]="18"></vidora-icon>
+          <span>Shuffle</span>
+        </button>
+        <button type="button" class="toolbar-pill tonal" (click)="playAllCurrent(list)">
+          <vidora-icon name="play_arrow" [size]="18"></vidora-icon>
+          <span>Play All ({{ list.length }})</span>
+        </button>
+      </div>
+
+      <app-music-track-list [tracks]="list" [currentTrackId]="musicService.currentTrack()?.id ?? null"
+        [isPlaying]="musicService.isPlaying()" [selectionMode]="selectionMode()" [selectedIds]="selectedTrackIds()"
+        (trackClick)="playTrack($event, list)" (trackLongPress)="enterSelectionMode($event)"
+        (trackSelectToggle)="toggleTrackSelection($event)" (favoriteToggle)="toggleFavorite($event.id, $event.event)"
+        (menuOpen)="openTrackMenu($event.track, $event.event)" />
+      }
+    </div>
+    } @else if (activeTab() === 'albums') {
+    <!-- ALBUMS -->
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      <div class="albums-grid">
+        @for (album of filteredAlbums(); track album.id) {
+        <div class="album-card" (click)="openAlbumDetail(album)">
+          <div class="album-cover">
+            @if (musicService.getAlbumArtwork(album); as albumArt) {
+            <img [src]="albumArt" alt="" loading="lazy" />
+            } @else {
+            <div class="album-fallback">
+              <vidora-icon name="album" [size]="40"></vidora-icon>
+            </div>
+            }
+            <span class="album-count-badge">{{ album.tracks.length }}</span>
+          </div>
+          <div class="album-info">
+            <h4>{{ album.name }}</h4>
+            <p>{{ album.artist }}@if (album.year) { · {{ album.year }} }</p>
+          </div>
+        </div>
+        } @empty {
+        <div class="music-empty-state">
+          <h3>No Albums Found</h3>
+        </div>
+        }
+      </div>
+    </div>
+    } @else if (activeTab() === 'artists') {
+    <!-- ARTISTS -->
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      <div class="group-list">
+        @for (artist of filteredArtists(); track artist.name) {
+        <div class="group-row" (click)="openArtistDetail(artist)">
+          <div class="group-icon-box circle artist-avatar">
+            @if (artist.artworkSrc) {
+            <img [src]="artist.artworkSrc" alt="" loading="lazy" />
+            } @else {
+            <vidora-icon name="person" [size]="22"></vidora-icon>
+            }
+          </div>
+          <div class="group-meta">
+            <h4>{{ artist.name }}</h4>
+            <p>{{ artist.albumCount }} {{ artist.albumCount === 1 ? 'album' : 'albums' }} · {{ artist.tracks.length }}
+              {{ artist.tracks.length === 1 ? 'song' : 'songs' }}</p>
+          </div>
+          <span class="group-count-pill">{{ artist.tracks.length }}</span>
+          <vidora-icon name="chevron_right" class="chevron-icon" [size]="20"></vidora-icon>
+        </div>
+        } @empty {
+        <div class="music-empty-state">
+          <h3>No Artists Found</h3>
+        </div>
+        }
+      </div>
+    </div>
+    } @else if (activeTab() === 'genres') {
+    <!-- GENRES -->
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      <div class="group-list">
+        @for (genre of filteredGenres(); track genre.name) {
+        <div class="group-row" (click)="openGroup(genre.name, genre.tracks, 'genre')">
+          <div class="group-icon-box">
+            @if (genre.artworkSrc) {
+            <img [src]="genre.artworkSrc" alt="" loading="lazy" />
+            } @else {
+            <vidora-icon name="category" [size]="22"></vidora-icon>
+            }
+          </div>
+          <div class="group-meta">
+            <h4>{{ genre.name }}</h4>
+            <p>{{ genre.tracks.length }} {{ genre.tracks.length === 1 ? 'song' : 'songs' }}</p>
+          </div>
+          <span class="group-count-pill">{{ genre.tracks.length }}</span>
+          <vidora-icon name="chevron_right" class="chevron-icon" [size]="20"></vidora-icon>
+        </div>
+        } @empty {
+        <div class="music-empty-state">
+          <h3>No Genre Metadata Found</h3>
+        </div>
+        }
+      </div>
+    </div>
+    } @else if (activeTab() === 'folders') {
+    <!-- FOLDERS -->
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      <div class="group-list">
+        @for (folder of filteredFolders(); track folder.path) {
+        <div class="group-row" (click)="openGroup(folder.name, folder.tracks, 'folder')">
+          <div class="group-icon-box">
+            <vidora-icon name="folder" [size]="22"></vidora-icon>
+          </div>
+          <div class="group-meta">
+            <h4>{{ folder.name }}</h4>
+            <p>{{ folder.tracks.length }} {{ folder.tracks.length === 1 ? 'song' : 'songs' }}</p>
+          </div>
+          <span class="group-count-pill">{{ folder.tracks.length }}</span>
+          <vidora-icon name="chevron_right" class="chevron-icon" [size]="20"></vidora-icon>
+        </div>
+        } @empty {
+        <div class="music-empty-state">
+          <h3>No Music Folders Found</h3>
+        </div>
+        }
+      </div>
+    </div>
+    } @else if (activeTab() === 'playlists') {
+    <!-- PLAYLISTS (MANUAL + SMART PLAYLISTS + M3U + BACKUP) -->
+    <div class="slide-panel" [class.slide-left]="slideDirection() === 'left'"
+      [class.slide-right]="slideDirection() === 'right'">
+      <input #m3uWebFileInput type="file" accept=".m3u,.m3u8,.txt" style="display: none"
+        (change)="onWebM3uFileSelected($event)" />
+
+      <div class="phase5-tools-strip">
+        <button type="button" class="p5-tool-chip" (click)="openNewSmartPlaylistBuilder()">
+          <vidora-icon name="auto_awesome" [size]="15"></vidora-icon>
+          <span>New Smart Playlist</span>
+        </button>
+        <button type="button" class="p5-tool-chip" (click)="triggerM3uImport(m3uWebFileInput)">
+          <vidora-icon name="upload_file" [size]="15"></vidora-icon>
+          <span>Import M3U</span>
+        </button>
+        <button type="button" class="p5-tool-chip" (click)="openBackupModal()">
+          <vidora-icon name="backup" [size]="15"></vidora-icon>
+          <span>Backup</span>
+        </button>
+        <button type="button" class="p5-tool-chip" (click)="openStatsModal()">
+          <vidora-icon name="bar_chart" [size]="15"></vidora-icon>
+          <span>Stats</span>
+        </button>
+      </div>
+
+      <section class="dash-section">
+        <div class="dash-section-head">
+          <h3>Smart Playlists</h3>
+          <span class="p5-hint-pill">Live rules</span>
+        </div>
+        <div class="smart-playlists-grid">
+          @for (sp of musicService.allSmartPlaylists(); track sp.id) {
+          <div class="smart-pl-card" (click)="openSmartPlaylist(sp)" role="button" tabindex="0">
+            <div class="spc-top">
+              <div class="spc-icon"><vidora-icon name="auto_awesome" [size]="16"></vidora-icon></div>
+              <span class="spc-count">{{ smartPlaylistCounts()[sp.id] || 0 }}</span>
+              @if (!sp.isBuiltIn) {
+              <button type="button" class="spc-mini-btn" (click)="openEditSmartPlaylistBuilder(sp, $event)"
+                aria-label="Edit rules">
+                <vidora-icon name="edit" [size]="13"></vidora-icon>
+              </button>
+              }
+            </div>
+            <h4>{{ sp.name }}</h4>
+            <p>{{ describeSmartPlaylist(sp) }}</p>
+          </div>
+          }
+        </div>
+      </section>
+
+      <div class="dash-section-head" style="margin-top: 8px;">
+        <h3>Your Playlists</h3>
+      </div>
+
+      <div class="music-playlist-create-bar">
+        <input type="text" class="music-playlist-input" [value]="tabNewPlaylistName()"
+          (input)="onTabPlaylistNameInput($event)" (keydown.enter)="createPlaylistFromTab()"
+          placeholder="Create new music playlist..." autocomplete="off" />
+        <button type="button" class="music-playlist-add-btn" [disabled]="!tabNewPlaylistName().trim()"
+          (click)="createPlaylistFromTab()">
+          Create
+        </button>
+      </div>
+
+      <div class="group-list">
+        @for (pl of filteredPlaylists(); track pl.id) {
+        @let collage = musicService.getPlaylistArtworkCollage(pl);
+        <div class="group-row" (click)="openPlaylist(pl)">
+          <div class="group-icon-box">
+            @if (collage.length >= 4) {
+            <div class="collage-2x2">
+              @for (imgSrc of collage; track $index) {
+              <img [src]="imgSrc" alt="" loading="lazy" />
+              }
+            </div>
+            } @else if (collage.length > 0) {
+            <img [src]="collage[0]" alt="" loading="lazy" />
+            } @else {
+            <vidora-icon name="queue_music" [size]="22"></vidora-icon>
+            }
+          </div>
+          <div class="group-meta">
+            <h4>{{ pl.name }}</h4>
+            <p>
+              {{ pl.tracks.length }} {{ pl.tracks.length === 1 ? 'song' : 'songs' }}
+              @if (pl.tracks.length > 0) {
+              · {{ getHeroDurationLabel(musicService.getPlaylistTotalDuration(pl)) }}
+              }
+            </p>
+          </div>
+          <button type="button" class="track-more-btn m3-icon-btn" (click)="exportManualPlaylistM3u(pl, $event)"
+            aria-label="Export M3U" title="Export M3U">
+            <vidora-icon name="download" [size]="18"></vidora-icon>
+          </button>
+          <button type="button" class="track-more-btn m3-icon-btn" (click)="openRenamePlaylistModal(pl, $event)"
+            aria-label="Rename playlist" title="Rename playlist">
+            <vidora-icon name="edit" [size]="18"></vidora-icon>
+          </button>
+          <button type="button" class="track-more-btn m3-icon-btn" (click)="requestDeletePlaylist(pl, $event)"
+            aria-label="Delete playlist" title="Delete playlist">
+            <vidora-icon name="delete_outline" [size]="19"></vidora-icon>
+          </button>
+          <vidora-icon name="chevron_right" class="chevron-icon" [size]="20"></vidora-icon>
+        </div>
+        } @empty {
+        <div class="music-empty-state">
+          <div class="empty-bubble">
+            <vidora-icon name="queue_music" [size]="36"></vidora-icon>
+          </div>
+          <h3>No Manual Playlists Yet</h3>
+          <p>Create a playlist above, import an M3U playlist, or tap ⋮ on any song.</p>
+        </div>
+        }
+      </div>
+    </div>
+    }
+
+    @if (musicService.tracks().length > 0 && !nowPlayingOpen()) {
+    <div class="page-ad-container bottom-ad">
+      <app-native-ad-card slotId="music_bottom_native" />
+    </div>
+    }
+  </main>
+  }
+
+  <!-- Multi-Select Contextual Bottom Action Bar -->
+  @if (selectionMode()) {
+  <div class="selection-action-bar" role="toolbar" aria-label="Bulk track actions">
+    <button type="button" class="sel-action-btn" [disabled]="selectedCount() === 0" (click)="bulkPlayNext()">
+      <vidora-icon name="playlist_play" [size]="20"></vidora-icon>
+      <span>Play Next</span>
+    </button>
+    <button type="button" class="sel-action-btn" [disabled]="selectedCount() === 0" (click)="bulkAddToQueue()">
+      <vidora-icon name="queue_music" [size]="20"></vidora-icon>
+      <span>Queue</span>
+    </button>
+    <button type="button" class="sel-action-btn" [disabled]="selectedCount() === 0" (click)="bulkAddToPlaylist()">
+      <vidora-icon name="playlist_add" [size]="20"></vidora-icon>
+      <span>Playlist</span>
+    </button>
+    <button type="button" class="sel-action-btn" [disabled]="selectedCount() === 0" (click)="bulkToggleFavorites()">
+      <vidora-icon [name]="areAllSelectedFavorites() ? 'favorite' : 'favorite_border'" [size]="20"></vidora-icon>
+      <span>{{ areAllSelectedFavorites() ? 'Unfav' : 'Favorite' }}</span>
+    </button>
+    @if (selectedPlaylist()) {
+    <button type="button" class="sel-action-btn" [disabled]="selectedCount() === 0"
+      (click)="bulkRemoveFromOpenPlaylist()">
+      <vidora-icon name="close" [size]="20"></vidora-icon>
+      <span>Remove</span>
+    </button>
+    }
+    <button type="button" class="sel-action-btn danger" [disabled]="selectedCount() === 0"
+      (click)="bulkOpenDeleteModal()">
+      <vidora-icon name="delete" [size]="20"></vidora-icon>
+      <span>Delete</span>
+    </button>
+  </div>
+  }
+
+  @if (!nowPlayingOpen() && !selectionMode()) {
+  <app-bottom-nav activeTab="music" />
+  }
+
+  <!-- Modern Two-Tone Split Curved Full-Screen Now Playing Sheet -->
+  @if (nowPlayingOpen() && (musicService.currentTrack() || queueOpen())) {
+  <div class="now-playing-backdrop" [class.is-playing]="musicService.isPlaying()"
+    [style.--np-dynamic-rgb]="dynamicPalette()?.rgb ?? null"
+    [style.--np-dynamic-accent]="dynamicPalette()?.hex ?? null">
+    <!-- Ambient Dynamic Glow -->
+
+    @if (queueOpen()) {
+    <!-- Right Mockup Style: Queue View with Floating Circular Disc + Highlighted Active Pill -->
+    <div class="np-queue-panel mockup-queue" role="dialog" aria-label="Up Next Queue">
+      <header class="np-queue-topbar">
+        <button type="button" class="np-q-circle-btn"
+          (click)="musicService.currentTrack() ? queueOpen.set(false) : closeNowPlaying()"
+          aria-label="Back to Now Playing">
+          <vidora-icon name="chevron_left" [size]="22"></vidora-icon>
+        </button>
+        <span class="np-q-title">UP NEXT ({{ musicService.queue().length }})</span>
+        <button type="button" class="np-q-circle-btn" (click)="closeNowPlaying()" aria-label="Collapse">
+          <vidora-icon name="keyboard_arrow_down" [size]="22"></vidora-icon>
+        </button>
+      </header>
+
+      @if (musicService.currentTrack(); as qCurTrack) {
+      @let qArt = musicService.getTrackArtwork(qCurTrack);
+      <div class="np-queue-hero-disc-wrap" (click)="queueOpen.set(false)" role="button" tabindex="0"
+        aria-label="Return to Now Playing">
+        <div class="np-vinyl-disc small" [class.spinning-disc]="musicService.isPlaying()">
+          @if (qArt) {
+          <img [src]="qArt" [alt]="qCurTrack.title" />
+          } @else {
+          <div class="vinyl-graphic-art"></div>
+          }
+          <span class="vinyl-center-hole" aria-hidden="true"></span>
+        </div>
+      </div>
+      }
+
+      <div class="queue-actions-bar" role="toolbar" aria-label="Queue management actions">
+        <button type="button" class="q-action-chip" [disabled]="musicService.queue().length === 0"
+          (click)="openSaveQueuePlaylist()">
+          <vidora-icon name="playlist_add" [size]="15"></vidora-icon>
+          <span>Save Playlist</span>
+        </button>
+        <button type="button" class="q-action-chip" (click)="openLoadQueuePlaylist()">
+          <vidora-icon name="playlist_play" [size]="15"></vidora-icon>
+          <span>Load Playlist</span>
+        </button>
+        <button type="button" class="q-action-chip danger" [disabled]="musicService.queue().length === 0"
+          (click)="openClearQueueConfirm()">
+          <vidora-icon name="delete_sweep" [size]="15"></vidora-icon>
+          <span>Clear</span>
+        </button>
+      </div>
+
+      <div class="queue-scroll">
+        @for (qTrack of musicService.queue(); track qTrack.id + '_' + $index; let idx = $index) {
+        @let isQActive = idx === musicService.currentIndex();
+        <div class="queue-row" [class.active]="isQActive" [class.is-dragging]="queueDragFromIndex() === idx"
+          [class.drag-over]="queueDragFromIndex() !== null && queueDragOverIndex() === idx && queueDragFromIndex() !== idx"
+          [attr.data-queue-idx]="idx" (click)="musicService.skipToQueueIndex(idx)">
+          <button type="button" class="q-drag-handle" (pointerdown)="onQueueDragStart(idx, $event)"
+            (click)="$event.stopPropagation()" aria-label="Reorder queue item">
+            <vidora-icon name="drag_indicator" [size]="17"></vidora-icon>
+          </button>
+
+          <button type="button" class="q-play-bubble"
+            (click)="isQActive ? musicService.togglePlayPause() : musicService.skipToQueueIndex(idx); $event.stopPropagation()"
+            [attr.aria-label]="isQActive && musicService.isPlaying() ? 'Pause track' : 'Play track'">
+            <vidora-icon [name]="isQActive && musicService.isPlaying() ? 'pause' : 'play_arrow'"
+              [size]="15"></vidora-icon>
+          </button>
+
+          <div class="q-thumb">
+            @if (musicService.getTrackArtwork(qTrack); as rowArt) {
+            <img [src]="rowArt" alt="" loading="lazy" />
+            } @else {
+            <vidora-icon name="music_note" [size]="16"></vidora-icon>
+            }
+          </div>
+
+          <div class="q-meta">
+            <h4>{{ getDisplayTitle(qTrack.title) }}</h4>
+            <p>{{ isQActive ? 'Now Playing · ' : '' }}{{ qTrack.artist }}</p>
+          </div>
+
+          <button type="button" class="q-fav-bubble" [class.is-fav]="musicService.isFavorite(qTrack.id)"
+            (click)="toggleFavorite(qTrack.id, $event)" aria-label="Toggle favorite">
+            <vidora-icon [name]="musicService.isFavorite(qTrack.id) ? 'favorite' : 'favorite_border'"
+              [size]="15"></vidora-icon>
+          </button>
+
+          <button type="button" class="q-remove-btn" (click)="removeQueueTrack(idx, $event)"
+            aria-label="Remove from queue">
+            <vidora-icon name="close" [size]="15"></vidora-icon>
+          </button>
+        </div>
+        } @empty {
+        <div class="music-empty-state queue-empty-state">
+          <div class="empty-bubble">
+            <vidora-icon name="queue_music" [size]="34"></vidora-icon>
+          </div>
+          <h3>Queue is Empty</h3>
+          <p>Add tracks using Play Next or Add to Queue, or load one of your saved playlists.</p>
+          <div class="queue-empty-actions">
+            @if (musicService.playlists().length > 0) {
+            <button type="button" class="m3-btn-filled" (click)="openLoadQueuePlaylist()">Load Playlist</button>
+            }
+            <button type="button" class="m3-btn-outlined" (click)="closeNowPlaying()">Browse Songs</button>
+          </div>
+        </div>
+        }
+      </div>
+    </div>
+    } @else if (musicService.currentTrack(); as npTrack) {
+    <!-- Left Mockup Style: Curved Purple Upper Hero Card + Contrasting Seam Deck -->
+    <div class="np-split-shell">
+      <section class="np-hero-card">
+        <div class="np-ambient-wash" [style.background]="npAmbientWash()" aria-hidden="true"></div>
+
+        <header class="np-header">
+          <button type="button" class="np-pill-icon-btn" (click)="closeNowPlaying()" aria-label="Collapse">
+            <vidora-icon name="chevron_left" [size]="22"></vidora-icon>
+          </button>
+          <span class="np-header-eyebrow">{{ lyricsOpen() ? 'LYRICS' : 'NOW PLAYING' }}</span>
+          <button type="button" class="np-pill-icon-btn" (click)="queueOpen.set(true)" aria-label="Queue">
+            <vidora-icon name="queue_music" [size]="20"></vidora-icon>
+          </button>
+        </header>
+
+        @if (lyricsOpen()) {
+        <app-music-lyrics-view [lyrics]="activeLyrics()" [loading]="lyricsLoading()" [activeIndex]="activeLyricIndex()"
+          [userOffsetMs]="currentLyricsUserOffsetMs()" [isNative]="isNative" (closeLyrics)="lyricsOpen.set(false)"
+          (importNative)="importLyricsNative()" (importRawText)="importLyricsRawText($event)"
+          (removeImported)="removeImportedLyrics()" (seekToLine)="seekToLyricLine($event)"
+          (nudgeOffset)="nudgeLyricsOffset($event)" (resetOffset)="resetLyricsOffset()" />
+        <div class="np-hero-text lyrics-compact-head">
+          <h2>{{ getDisplayTitle(npTrack.title) }}</h2>
+          <p>{{ npTrack.artist }}</p>
+        </div>
+        } @else {
+        <div class="np-showcase-stage">
+          @if (npAdTimerActive()) {
+          <div class="np-timed-ad-shell">
+            <div class="np-ad-timer-bar">
+              <span class="np-ad-label">Sponsored Ad</span>
+              <div class="np-ad-timer-chip">
+                <span>Ends in</span>
+                <strong>{{ npAdSecondsLeft() }}s</strong>
+              </div>
+            </div>
+            <app-native-ad-card slotId="music_player_native" [compact]="true" />
+          </div>
+          } @else {
+          <div class="np-disc-flank-row" (touchstart)="onNpArtworkTouchStart($event)"
+            (touchend)="onNpArtworkTouchEnd($event)">
+            <!-- Left Floating White Pill: Favorite -->
+            <button type="button" class="np-flank-pill" [class.is-fav]="musicService.isFavorite(npTrack.id)"
+              (click)="toggleFavorite(npTrack.id)" aria-label="Favorite">
+              <vidora-icon [name]="musicService.isFavorite(npTrack.id) ? 'favorite' : 'favorite_border'"
+                [size]="18"></vidora-icon>
+            </button>
+
+            <!-- Center Circular Vinyl Artwork -->
+            @let npArt = musicService.getTrackArtwork(npTrack);
+            <div class="np-vinyl-disc hero" [class.spinning-disc]="musicService.isPlaying()"
+              [class.art-slide-left]="npArtworkTransition() === 'left'"
+              [class.art-slide-right]="npArtworkTransition() === 'right'">
+              @if (npArt) {
+              <img [src]="npArt" [alt]="npTrack.title" />
+              } @else {
+              <div class="vinyl-graphic-art"></div>
+              }
+              <span class="vinyl-center-hole" aria-hidden="true"></span>
+
+              <!-- Live Zero-Permission Media3 PCM Visualizer -->
+              <!-- Live Zero-Permission Studio PCM Visualizer -->
+              @let dspVisMode = musicService.dspState().visualizerMode;
+              @if (dspVisMode !== 'off') {
+              <div class="np-visualizer-live" [attr.data-mode]="dspVisMode" [class.active]="musicService.isPlaying()"
+                aria-hidden="true">
+                @if (dspVisMode === 'wave') {
+                @for (sample of musicService.visualizerWaveform(); track $index) {
+                <span class="vis-wave-bar"
+                  [style.height.%]="musicService.isPlaying() ? Math.max(12, Math.abs(sample)) : 14"></span>
+                }
+                @for (sample of musicService.visualizerWaveform(); track $index) {
+                <span class="vis-wave-bar"
+                  [style.height.%]="musicService.isPlaying() ? Math.max(14, Math.min(100, Math.abs(sample))) : 12"></span>
+                }
+                } @else {
+                @for (level of musicService.visualizerSpectrum(); track $index) {
+                <span class="vis-spec-bar" [class.pulse-bar]="dspVisMode === 'circle'"
+                  [style.height.%]="musicService.isPlaying() ? Math.max(14, level) : 16"></span>
+                @for (level of musicService.visualizerSpectrum(); track $index) {
+                <span class="vis-spec-bar" [class.pulse-bar]="dspVisMode === 'circle'"
+                  [style.height.%]="musicService.isPlaying() ? Math.max(14, Math.min(100, level)) : 12"></span>
+                }
+                }
+                }
+              </div>
+              }
+            </div>
+
+            <!-- Right Floating White Pill: Track Options -->
+            <button type="button" class="np-flank-pill" (click)="openTrackMenu(npTrack, $event)"
+              aria-label="Track options">
+              <vidora-icon name="more_vert" [size]="18"></vidora-icon>
+            </button>
+          </div>
+          }
+        </div>
+
+        <!-- Centered Track Info inside Purple Hero -->
+        <div class="np-hero-text">
+          <h2>{{ getDisplayTitle(npTrack.title) }}</h2>
+          <p>{{ npTrack.artist }}@if (npTrack.album && npTrack.album !== 'Unknown Album') { · {{ npTrack.album }} }</p>
+          <div class="np-hero-sub-row">
+            <span class="np-format-pill">
+              {{ getFormatTag(npTrack) }}
+              @if (formatAudioSpecs(currentNpMeta()); as specs) { · {{ specs }} }
+            </span>
+          </div>
+
+          @let dspVisMode = musicService.dspState().visualizerMode;
+          @if (!npAdTimerActive() && dspVisMode !== 'off') {
+          <div class="np-visualizer-live" [attr.data-mode]="dspVisMode" [class.active]="musicService.isPlaying()"
+            aria-hidden="true">
+            @if (dspVisMode === 'wave') {
+            @for (sample of musicService.visualizerWaveform(); track $index) {
+            <span class="vis-wave-bar"
+              [style.height.%]="musicService.isPlaying() ? Math.max(14, Math.min(100, Math.abs(sample))) : 12"></span>
+            }
+            } @else {
+            @for (level of musicService.visualizerSpectrum(); track $index) {
+            <span class="vis-spec-bar" [class.pulse-bar]="dspVisMode === 'circle'"
+              [style.height.%]="musicService.isPlaying() ? Math.max(14, Math.min(100, level)) : 12"></span>
+            }
+            }
+          </div>
+          }
+        </div>
+        }
+      </section>
+
+      <!-- Seam-Straddling Transport Buttons (Matching Screenshot) -->
+      <div class="np-controls-seam">
+        <button type="button" class="np-seam-side-btn" (click)="musicService.previous()" aria-label="Previous">
+          <vidora-icon name="fast_rewind" [size]="22"></vidora-icon>
+        </button>
+
+        <button type="button" class="np-play-circle seam-fab" [class.is-playing]="musicService.isPlaying()"
+          (click)="musicService.togglePlayPause()" aria-label="Play or pause">
+          <vidora-icon [name]="musicService.isPlaying() ? 'pause' : 'play_arrow'" [size]="34"></vidora-icon>
+        </button>
+
+        <button type="button" class="np-seam-side-btn" (click)="musicService.next()" aria-label="Next">
+          <vidora-icon name="fast_forward" [size]="22"></vidora-icon>
+        </button>
+      </div>
+
+      <!-- Lower Control Deck: Seek Bar + Timestamps + Compact Tools -->
+      <section class="np-lower-deck">
+        <div class="np-seek-wrap">
+          <div class="np-time-row top">
+            <span>{{ formatDuration(displayedSeekValue()) }}</span>
+            <button type="button" class="np-time-toggle-btn" (click)="toggleRemainingTime()"
+              [attr.aria-label]="showRemainingTime() ? 'Show total duration' : 'Show remaining time'">
+              {{ showRemainingTime() ? getRemainingTimeLabel() : formatDuration(musicService.duration()) }}
+            </button>
+          </div>
+          <input type="range" class="np-seek-slider" min="0" [max]="musicService.duration() || 1" step="any"
+            [value]="displayedSeekValue()" [style.--seek-pct.%]="displayedProgressPercent()"
+            (input)="onSeekInput($event)" (change)="onSeekCommit($event)" aria-label="Seek audio position" />
+        </div>
+
+        <div class="np-tools-row">
+          <button type="button" class="np-tool-pill" [class.active]="musicService.shuffleEnabled()"
+            (click)="musicService.toggleShuffle()" aria-label="Shuffle">
+            <vidora-icon name="shuffle" [size]="15"></vidora-icon>
+          </button>
+
+          <button type="button" class="np-tool-pill" (click)="musicService.skipBackward()"
+            [attr.aria-label]="'Skip back ' + musicService.dspState().skipBackwardSec + ' seconds'">
+            <span>-{{ musicService.dspState().skipBackwardSec }}s</span>
+          </button>
+
+          <button type="button" class="np-tool-pill" (click)="cycleSpeed()">
+            <vidora-icon name="speed" [size]="14"></vidora-icon>
+            <span>{{ musicService.playbackSpeed() }}x</span>
+          </button>
+
+          <button type="button" class="np-tool-pill" [class.active]="musicService.sleepTimerMode() !== 'off'"
+            (click)="sleepMenuOpen.set(!sleepMenuOpen())">
+            <vidora-icon name="timer" [size]="14"></vidora-icon>
+            <span>{{ formatSleepRemaining(musicService.sleepTimerSeconds()) }}</span>
+          </button>
+
+          <button type="button" class="np-tool-pill" [class.active]="lyricsOpen()" (click)="toggleLyricsView()"
+            aria-label="Toggle synchronized lyrics">
+            <vidora-icon name="subtitles" [size]="14"></vidora-icon>
+          </button>
+
+          <button type="button" class="np-tool-pill"
+            [class.active]="musicService.dspState().eqEnabled || musicService.dspState().bassBoostEnabled || musicService.dspState().virtualizerEnabled || musicService.dspState().monoEnabled || musicService.dspState().crossfadeEnabled || musicService.dspState().replayGainMode !== 'off'"
+            (click)="openEqualizer('eq')">
+            <vidora-icon name="equalizer" [size]="14"></vidora-icon>
+            <span>EQ</span>
+          </button>
+
+          <button type="button" class="np-tool-pill" (click)="musicService.skipForward()"
+            [attr.aria-label]="'Skip forward ' + musicService.dspState().skipForwardSec + ' seconds'">
+            <span>+{{ musicService.dspState().skipForwardSec }}s</span>
+          </button>
+
+          <button type="button" class="np-tool-pill" [class.active]="musicService.repeatMode() !== 'off'"
+            (click)="musicService.cycleRepeatMode()" aria-label="Repeat mode">
+            <vidora-icon [name]="musicService.repeatMode() === 'one' ? 'repeat_one' : 'repeat'"
+              [size]="15"></vidora-icon>
+          </button>
+        </div>
+      </section>
+    </div>
+    }
+  </div>
+  }
+
+  <!-- CLEAR QUEUE CONFIRMATION MODAL -->
+  @if (clearQueueConfirmOpen()) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Clear Queue"
+    (click)="clearQueueConfirmOpen.set(false)">
+    <div class="music-dialog-card confirm-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <div class="warning-icon-wrap" aria-hidden="true">
+        <vidora-icon name="delete_sweep" [size]="30"></vidora-icon>
+      </div>
+      <h3 class="confirm-headline">Clear current playback queue?</h3>
+      <p class="confirm-subcopy">This will stop playback and remove all {{ musicService.queue().length }} tracks from
+        Up Next. Your music files remain safe on device.</p>
+      <div class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="clearQueueConfirmOpen.set(false)">Cancel</button>
+        <button type="button" class="m3-btn-filled danger-btn" (click)="confirmClearQueue()">Clear Queue</button>
+      </div>
+    </div>
+  </div>
+  }
+
+  <!-- SAVE QUEUE AS PLAYLIST MODAL -->
+  @if (saveQueuePlaylistOpen()) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Save Queue as Playlist"
+    (click)="saveQueuePlaylistOpen.set(false)">
+    <div class="music-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Save Queue as Playlist</h3>
+        <button type="button" class="m3-icon-btn" (click)="saveQueuePlaylistOpen.set(false)" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+      <div class="music-dialog-body">
+        <label class="dialog-input-label" for="saveQueuePlaylistInput">Playlist Name</label>
+        <input id="saveQueuePlaylistInput" type="text" class="dialog-text-input" [value]="saveQueuePlaylistName()"
+          (input)="saveQueuePlaylistName.set($any($event.target).value ?? '')"
+          (keydown.enter)="confirmSaveQueuePlaylist()" placeholder="Enter playlist name..." autofocus />
+        <p class="dialog-hint-text">{{ musicService.queue().length }} tracks will be saved in queue order.</p>
+      </div>
+      <footer class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="saveQueuePlaylistOpen.set(false)">Cancel</button>
+        <button type="button" class="m3-btn-filled" [disabled]="!saveQueuePlaylistName().trim()"
+          (click)="confirmSaveQueuePlaylist()">Save Playlist</button>
+      </footer>
+    </div>
+  </div>
+  }
+
+  <!-- LOAD EXISTING PLAYLIST INTO QUEUE MODAL -->
+  @if (loadQueuePlaylistOpen()) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Load Playlist into Queue"
+    (click)="loadQueuePlaylistOpen.set(false)">
+    <div class="music-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Load Playlist into Queue</h3>
+        <button type="button" class="m3-icon-btn" (click)="loadQueuePlaylistOpen.set(false)" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+      <div class="music-dialog-body">
+        <div class="playlist-picker-list">
+          @for (pl of musicService.playlists(); track pl.id) {
+          <button type="button" class="playlist-pick-row" (click)="loadPlaylistIntoQueueFromModal(pl)">
+            <vidora-icon name="queue_music" [size]="20"></vidora-icon>
+            <div class="pick-meta">
+              <span class="pick-name">{{ pl.name }}</span>
+              <span class="pick-count">{{ pl.tracks.length }} {{ pl.tracks.length === 1 ? 'song' : 'songs' }}</span>
+            </div>
+          </button>
+          } @empty {
+          <p class="dialog-empty-note">No saved music playlists found. Save your current queue or create a playlist
+            first.</p>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+  }
+
+  @if (eqOpen()) {
+  @let dsp = musicService.dspState();
+  <div class="np-eq-backdrop" role="dialog" aria-label="Audio DSP and Equalizer Pro" (click)="eqOpen.set(false)">
+    <div class="np-eq-sheet" (click)="$event.stopPropagation()">
+      <header class="eq-sheet-header">
+        <div class="eq-title-left">
+          <vidora-icon name="equalizer" [size]="20"></vidora-icon>
+          <h3>Audio DSP Pro</h3>
+        </div>
+        <div class="eq-header-actions">
+          <button type="button" class="eq-reset-btn" (click)="resetEqualizer()">Reset</button>
+          <button type="button" class="eq-toggle-switch" [class.checked]="dsp.eqEnabled"
+            (click)="toggleEqualizerEnabled()" aria-label="Toggle Equalizer">
+            <span class="eq-toggle-knob"></span>
+          </button>
+          <button type="button" class="np-icon-btn m3-icon-btn" (click)="eqOpen.set(false)"
+            aria-label="Close Equalizer">
+            <vidora-icon name="close" [size]="20"></vidora-icon>
+          </button>
+        </div>
+      </header>
+
+      <div class="dsp-subtabs" role="tablist">
+        <button type="button" class="dsp-subtab" [class.active]="eqSubTab() === 'eq'"
+          (click)="eqSubTab.set('eq')">10-Band EQ</button>
+        <button type="button" class="dsp-subtab" [class.active]="eqSubTab() === 'effects'"
+          (click)="eqSubTab.set('effects')">Effects &amp; Mix</button>
+        <button type="button" class="dsp-subtab" [class.active]="eqSubTab() === 'playback'"
+          (click)="eqSubTab.set('playback')">Playback &amp; Vis</button>
+      </div>
+
+      <div class="eq-sheet-body">
+        @if (eqSubTab() === 'eq') {
+        <div class="eq-presets-section">
+          <span class="eq-section-label">Presets</span>
+          <div class="eq-presets-scroll">
+            @for (preset of dspPresets; track preset.name) {
+            <button type="button" class="eq-preset-chip" [class.active]="dsp.presetName === preset.name"
+              (click)="selectDspPreset(preset.name)">
+              {{ preset.name }}
+            </button>
+            }
+          </div>
+        </div>
+
+        <div class="eq-bass-card">
+          <div class="eq-bass-head">
+            <span>Preamp Gain</span>
+            <strong>{{ dsp.preampDb > 0 ? '+' : '' }}{{ dsp.preampDb.toFixed(1) }} dB</strong>
+          </div>
+          <input type="range" min="-12" max="12" step="0.5" [value]="dsp.preampDb"
+            [style.--slider-pct.%]="getSliderPct(dsp.preampDb, -12, 12)" (input)="onPreampChange($event)"
+            class="eq-bass-slider studio-range" aria-label="Preamp gain" />
+        </div>
+
+        @if (dsp.bands.length) {
+        <div class="eq-bands-card">
+          <span class="eq-section-label">10-Band Parametric Equalizer</span>
+          <div class="eq-bands-grid ten-band">
+            @for (band of dsp.bands; track band.index) {
+            <div class="eq-band-col">
+              <span class="eq-band-val">{{ band.level > 0 ? '+' : '' }}{{ (band.level / 100).toFixed(0) }}dB</span>
+              <div class="eq-band-track">
+                <input type="range" [min]="dsp.minBandLevel" [max]="dsp.maxBandLevel" step="50" [value]="band.level"
+                  [style.--slider-pct.%]="getSliderPct(band.level, dsp.minBandLevel, dsp.maxBandLevel)"
+                  (input)="onBandChange(band.index, +$any($event.target).value)" class="eq-vertical-slider studio-range"
+                  [attr.aria-label]="band.centerFreq + ' Hz band'" />
+              </div>
+              <span class="eq-band-freq">{{ band.centerFreq >= 1000 ? (band.centerFreq / 1000) + 'k' : band.centerFreq
+                }}Hz</span>
+            </div>
+            }
+          </div>
+        </div>
+        }
+
+        <div class="eq-bass-card">
+          <span class="eq-section-label">Custom Profiles</span>
+          <div class="dsp-profile-save-row">
+            <input type="text" class="dsp-profile-input" [value]="newProfileName()" (input)="onProfileNameInput($event)"
+              (keydown.enter)="saveEqProfile()" placeholder="Save current curve as..." autocomplete="off" />
+            <button type="button" class="dsp-profile-save-btn" [disabled]="!newProfileName().trim()"
+              (click)="saveEqProfile()">
+              Save
+            </button>
+          </div>
+          @if (dsp.customProfiles.length) {
+          <div class="dsp-profiles-list">
+            @for (prof of dsp.customProfiles; track prof.id) {
+            <div class="dsp-profile-chip" (click)="applyEqProfile(prof)" role="button" tabindex="0">
+              <span>{{ prof.name }}</span>
+              <button type="button" class="dsp-prof-del" (click)="deleteEqProfile(prof.id, $event)"
+                aria-label="Delete profile">
+                <vidora-icon name="close" [size]="14"></vidora-icon>
+              </button>
+            </div>
+            }
+          </div>
+          }
+        </div>
+        } @else if (eqSubTab() === 'effects') {
+        <div class="eq-bass-card">
+          <div class="eq-bass-head">
+            <span>Bass Boost ({{ Math.round((dsp.bassBoost || 0) / 10) }}%)</span>
+            <button type="button" class="eq-toggle-switch mini" [class.checked]="dsp.bassBoostEnabled"
+              (click)="toggleBassBoost()" aria-label="Toggle Bass Boost">
+              <span class="eq-toggle-knob"></span>
+            </button>
+          </div>
+          <input type="range" min="0" max="1000" step="20" [value]="dsp.bassBoost"
+            [style.--slider-pct.%]="getSliderPct(dsp.bassBoost, 0, 1000)" (input)="onBassBoostChange($event)"
+            class="eq-bass-slider studio-range" aria-label="Bass Boost strength" />
+        </div>
+
+        <div class="eq-bass-card">
+          <div class="eq-bass-head">
+            <span>
+              Virtualizer
+              @if (dsp.virtualizerSupported) {
+              ({{ Math.round((dsp.virtualizerStrength || 0) / 10) }}%)
+              } @else {
+              (Unsupported on device)
+              }
+            </span>
+            @if (dsp.virtualizerSupported) {
+            <button type="button" class="eq-toggle-switch mini" [class.checked]="dsp.virtualizerEnabled"
+              (click)="toggleVirtualizer()" aria-label="Toggle Virtualizer">
+              <span class="eq-toggle-knob"></span>
+            </button>
+            }
+          </div>
+          @if (dsp.virtualizerSupported) {
+          <input type="range" min="0" max="1000" step="20" [value]="dsp.virtualizerStrength"
+            [style.--slider-pct.%]="getSliderPct(dsp.virtualizerStrength, 0, 1000)"
+            (input)="onVirtualizerChange($event)" class="eq-bass-slider studio-range"
+            aria-label="Virtualizer strength" />
+          } @else {
+          <p class="dsp-unsupported-note">Your device audio HAL does not support hardware Virtualizer effect.</p>
+          }
+        </div>
+
+        <div class="eq-bass-card">
+          <div class="eq-bass-head">
+            <span>ReplayGain Normalization</span>
+            <strong>{{ dsp.replayGainAppliedDb !== 0 ? (dsp.replayGainAppliedDb.toFixed(1) + ' dB') : 'Auto' }}</strong>
+          </div>
+          <div class="dsp-chip-row">
+            @for (rg of replayGainModes; track rg.id) {
+            <button type="button" class="eq-preset-chip" [class.active]="dsp.replayGainMode === rg.id"
+              (click)="setReplayGainMode(rg.id)">{{ rg.label }}</button>
+            }
+          </div>
+        </div>
+
+        <div class="eq-bass-card">
+          <div class="eq-bass-head">
+            <span>Mono Audio Mix</span>
+            <button type="button" class="eq-toggle-switch mini" [class.checked]="dsp.monoEnabled"
+              (click)="toggleMonoAudio()" aria-label="Toggle Mono Audio">
+              <span class="eq-toggle-knob"></span>
+            </button>
+          </div>
+          <div class="eq-bass-head" style="margin-top: 8px;">
+            <span>Channel Balance ({{ formatBalanceLabel(dsp.balance) }})</span>
+            @if (Math.abs(dsp.balance) >= 0.04) {
+            <button type="button" class="eq-reset-btn" (click)="resetBalance()">Center</button>
+            }
+          </div>
+          <input type="range" min="-1" max="1" step="0.05" [value]="dsp.balance"
+            [style.--slider-pct.%]="getSliderPct(dsp.balance, -1, 1)" (input)="onBalanceChange($event)"
+            class="eq-bass-slider studio-range" aria-label="Left right channel balance" />
+        </div>
+        } @else {
+        <div class="eq-bass-card">
+          <div class="eq-bass-head">
+            <span>Playback Speed</span>
+            <strong>{{ musicService.playbackSpeed() }}x</strong>
+          </div>
+          <div class="dsp-chip-row">
+            @for (spd of speedOptions; track spd) {
+            <button type="button" class="eq-preset-chip"
+              [class.active]="Math.abs(musicService.playbackSpeed() - spd) < 0.03" (click)="setSpeedPreset(spd)">{{ spd
+              }}x</button>
+            }
+          </div>
+
+          <div class="eq-bass-head" style="margin-top: 10px;">
+            <span>Playback Pitch ({{ musicService.playbackPitch().toFixed(2) }}x)</span>
+            @if (Math.abs(musicService.playbackPitch() - 1) >= 0.03) {
+            <button type="button" class="eq-reset-btn" (click)="resetPitch()">Reset 1.0x</button>
+            }
+          </div>
+          <input type="range" min="0.5" max="2.0" step="0.05" [value]="musicService.playbackPitch()"
+            [style.--slider-pct.%]="getSliderPct(musicService.playbackPitch(), 0.5, 2.0)"
+            (input)="onPitchChange($event)" class="eq-bass-slider studio-range" aria-label="Playback pitch" />
+        </div>
+
+        <div class="eq-bass-card">
+          <div class="eq-bass-head">
+            <span>Fade In / Fade Out ({{ dsp.fadeDurationMs }} ms)</span>
+            <button type="button" class="eq-toggle-switch mini" [class.checked]="dsp.fadeInOutEnabled"
+              (click)="toggleFadeInOut()" aria-label="Toggle Fade In and Out">
+              <span class="eq-toggle-knob"></span>
+            </button>
+          </div>
+          <input type="range" min="200" max="2500" step="100" [value]="dsp.fadeDurationMs"
+            [style.--slider-pct.%]="getSliderPct(dsp.fadeDurationMs, 200, 2500)" (input)="onFadeDurationChange($event)"
+            class="eq-bass-slider studio-range" aria-label="Fade duration" />
+
+          <div class="eq-bass-head" style="margin-top: 10px;">
+            <span>Crossfade Between Tracks ({{ dsp.crossfadeEnabled ? dsp.crossfadeDurationSec + 's' : 'Off' }})</span>
+            <button type="button" class="eq-toggle-switch mini" [class.checked]="dsp.crossfadeEnabled"
+              (click)="toggleCrossfade()" aria-label="Toggle Crossfade">
+              <span class="eq-toggle-knob"></span>
+            </button>
+          </div>
+          <input type="range" min="1" max="12" step="1" [value]="dsp.crossfadeDurationSec"
+            [style.--slider-pct.%]="getSliderPct(dsp.crossfadeDurationSec, 1, 12)"
+            (input)="onCrossfadeDurationChange($event)" class="eq-bass-slider studio-range"
+            aria-label="Crossfade seconds" />
+        </div>
+
+        <div class="eq-bass-card">
+          <div class="eq-bass-head">
+            <span>Skip Backward Interval</span>
+            <strong>-{{ dsp.skipBackwardSec }}s</strong>
+          </div>
+          <div class="dsp-chip-row">
+            @for (sec of skipIntervalOptions; track sec) {
+            <button type="button" class="eq-preset-chip" [class.active]="dsp.skipBackwardSec === sec"
+              (click)="setSkipBackwardSec(sec)">-{{ sec }}s</button>
+            }
+          </div>
+          <div class="eq-bass-head" style="margin-top: 8px;">
+            <span>Skip Forward Interval</span>
+            <strong>+{{ dsp.skipForwardSec }}s</strong>
+          </div>
+          <div class="dsp-chip-row">
+            @for (sec of skipIntervalOptions; track sec) {
+            <button type="button" class="eq-preset-chip" [class.active]="dsp.skipForwardSec === sec"
+              (click)="setSkipForwardSec(sec)">+{{ sec }}s</button>
+            }
+          </div>
+        </div>
+
+        <div class="eq-bass-card">
+          <div class="eq-bass-head">
+            <span>Now Playing Visualizer</span>
+            <strong>{{ dsp.visualizerMode }}</strong>
+          </div>
+          <div class="dsp-chip-row">
+            @for (vm of visualizerModes; track vm.id) {
+            <button type="button" class="eq-preset-chip" [class.active]="dsp.visualizerMode === vm.id"
+              (click)="setVisualizerMode(vm.id)">{{ vm.label }}</button>
+            }
+          </div>
+        </div>
+        }
+      </div>
+    </div>
+  </div>
+  }
+
+  @if (sleepMenuOpen()) {
+  <div class="sleep-timer-popover" role="dialog" (click)="sleepMenuOpen.set(false)">
+    <div class="sleep-sheet" (click)="$event.stopPropagation()">
+      <h4>Sleep Timer</h4>
+      <div class="sleep-options-grid">
+        @for (min of sleepOptions; track min) {
+        <button type="button" class="sleep-opt-btn"
+          [class.active]="min === 0 ? musicService.sleepTimerMode() === 'off' : false"
+          (click)="chooseSleepTimer(min, min === 0 ? 'off' : 'duration')">
+          {{ min === 0 ? 'Off' : min + ' min' }}
+        </button>
+        }
+      </div>
+      <div class="sleep-special-row">
+        <button type="button" class="sleep-opt-btn" [class.active]="musicService.sleepTimerMode() === 'end_of_song'"
+          (click)="chooseSleepTimer(0, 'end_of_song')">End of Song</button>
+        <button type="button" class="sleep-opt-btn" [class.active]="musicService.sleepTimerMode() === 'end_of_queue'"
+          (click)="chooseSleepTimer(0, 'end_of_queue')">End of Queue</button>
+      </div>
+      <div class="sleep-custom-row">
+        <input type="number" min="1" max="480" class="sleep-custom-input" [value]="customSleepMinutes()"
+          (input)="onCustomSleepInput($event)" (keydown.enter)="applyCustomSleepTimer()" placeholder="Custom (min)" />
+        <button type="button" class="sleep-custom-btn" [disabled]="!customSleepMinutes().trim()"
+          (click)="applyCustomSleepTimer()">Set</button>
+      </div>
+    </div>
+  </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- SORT & FILTER SHEET                                       -->
+  <!-- ========================================================= -->
+  @if (sortSheetOpen()) {
+  @let sf = musicService.sortFilter();
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Sort and Filter Music"
+    (click)="closeSortSheet()">
+    <div class="music-dialog-card sort-filter-sheet m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Sort &amp; Filter Library</h3>
+        <button type="button" class="m3-icon-btn" (click)="closeSortSheet()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body">
+        <div class="sort-dir-row">
+          <button type="button" class="eq-preset-chip" [class.active]="sf.sortDirection === 'asc'"
+            (click)="setSortDirection('asc')">Ascending (A–Z)</button>
+          <button type="button" class="eq-preset-chip" [class.active]="sf.sortDirection === 'desc'"
+            (click)="setSortDirection('desc')">Descending (Z–A)</button>
+        </div>
+
+        <span class="eq-section-label">Sort By</span>
+        <div class="sort-options-grid">
+          @for (opt of sortOptions; track opt.id) {
+          <button type="button" class="sort-opt-chip" [class.active]="sf.sortBy === opt.id"
+            (click)="setSortField(opt.id)">
+            <span>{{ opt.label }}</span>
+            @if (sf.sortBy === opt.id) {
+            <span class="sort-dir-tag">{{ sf.sortDirection === 'asc' ? '↑' : '↓' }}</span>
+            }
+          </button>
+          }
+        </div>
+
+        <span class="eq-section-label">Filters</span>
+        <div class="filter-toggle-row" (click)="toggleHideShortClips()" role="button" tabindex="0">
+          <span>Hide short clips (&lt; 30s)</span>
+          <button type="button" class="eq-toggle-switch mini" [class.checked]="sf.hideShortClips"
+            aria-label="Toggle hide short clips">
+            <span class="eq-toggle-knob"></span>
+          </button>
+        </div>
+
+        @if (musicService.availableFormats().length > 0) {
+        <div class="dsp-chip-row">
+          <button type="button" class="eq-preset-chip" [class.active]="sf.formatFilter === 'all'"
+            (click)="setFormatFilter('all')">All Formats</button>
+          @for (fmt of musicService.availableFormats(); track fmt) {
+          <button type="button" class="eq-preset-chip" [class.active]="sf.formatFilter === fmt"
+            (click)="setFormatFilter(fmt)">{{ fmt.toUpperCase() }}</button>
+          }
+        </div>
+        }
+      </div>
+
+      <footer class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="musicService.resetSortFilter()">Reset</button>
+        <button type="button" class="m3-btn-filled" (click)="closeSortSheet()">Done</button>
+      </footer>
+    </div>
+  </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- TRACK THREE-DOT CONTEXT MENU POPUP                        -->
+  <!-- ========================================================= -->
+  @if (activeMenuTrack(); as menuTrack) {
+  <div class="context-menu-backdrop" (click)="closeTrackMenu()"></div>
+  <div class="context-menu-popup" role="menu" aria-label="Track options" [style.left.px]="activeMenuX()"
+    [style.top.px]="activeMenuY()" (click)="$event.stopPropagation()">
+    <button type="button" (click)="playTrackFromMenu(menuTrack)">
+      <vidora-icon name="play_arrow" [size]="18"></vidora-icon>
+      <span>Play Now</span>
+    </button>
+
+    <button type="button" (click)="playTrackNextFromMenu(menuTrack)">
+      <vidora-icon name="playlist_play" [size]="18"></vidora-icon>
+      <span>Play Next</span>
+    </button>
+
+    <button type="button" (click)="addTrackToQueueFromMenu(menuTrack)">
+      <vidora-icon name="queue_music" [size]="18"></vidora-icon>
+      <span>Add to Queue</span>
+    </button>
+
+    <button type="button" (click)="toggleFavoriteFromMenu(menuTrack)">
+      <vidora-icon [name]="musicService.isFavorite(menuTrack.id) ? 'favorite' : 'favorite_border'"
+        [size]="18"></vidora-icon>
+      <span>{{ musicService.isFavorite(menuTrack.id) ? 'Remove Favorite' : 'Add Favorite' }}</span>
+    </button>
+
+    <button type="button" (click)="openPlaylistModal(menuTrack)">
+      <vidora-icon name="playlist_add" [size]="18"></vidora-icon>
+      <span>Add to Playlist</span>
+    </button>
+
+    <button type="button" (click)="setAsRingtone(menuTrack)">
+      <vidora-icon name="notifications" [size]="18"></vidora-icon>
+      <span>Set as Ringtone</span>
+    </button>
+
+    <button type="button" (click)="openRenameModal(menuTrack)">
+      <vidora-icon name="edit" [size]="18"></vidora-icon>
+      <span>Rename</span>
+    </button>
+
+    <button type="button" (click)="openTagEditor(menuTrack)">
+      <vidora-icon name="label" [size]="18"></vidora-icon>
+      <span>Edit Tags</span>
+    </button>
+
+    <button type="button" (click)="openInfoModal(menuTrack)">
+      <vidora-icon name="info" [size]="18"></vidora-icon>
+      <span>Details Info</span>
+    </button>
+
+    <div class="divider"></div>
+
+    <button type="button" class="destructive" (click)="openDeleteModal(menuTrack)">
+      <vidora-icon name="delete" [size]="18"></vidora-icon>
+      <span>Delete</span>
+    </button>
+  </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- ADD TO PLAYLIST MODAL (SINGLE OR BULK)                    -->
+  <!-- ========================================================= -->
+  @if (playlistModalTracks().length > 0) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Add to Playlist" (click)="closePlaylistModal()">
+    <div class="music-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>
+          Add {{ playlistModalTracks().length === 1 ? 'Song' : playlistModalTracks().length + ' Songs'
+          }} to Playlist
+        </h3>
+        <button type="button" class="m3-icon-btn" (click)="closePlaylistModal()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body">
+        <div class="music-playlist-create-bar modal-create">
+          <input type="text" class="music-playlist-input" [value]="newPlaylistName()"
+            (input)="onNewPlaylistNameInput($event)" (keydown.enter)="createAndAddToPlaylist()"
+            placeholder="New playlist name..." autocomplete="off" />
+          <button type="button" class="music-playlist-add-btn" [disabled]="!newPlaylistName().trim()"
+            (click)="createAndAddToPlaylist()">
+            Create
+          </button>
+        </div>
+
+        <div class="playlist-picker-list">
+          @for (pl of musicService.playlists(); track pl.id) {
+          <button type="button" class="playlist-pick-row" (click)="addTrackToExistingPlaylist(pl)">
+            <vidora-icon name="queue_music" [size]="20"></vidora-icon>
+            <div class="pick-meta">
+              <span class="pick-name">{{ pl.name }}</span>
+              <span class="pick-count">{{ pl.tracks.length }} songs</span>
+            </div>
+            @if (playlistModalTrack(); as singleTrack) {
+            @if (musicService.isTrackInPlaylist(pl.id, singleTrack.id)) {
+            <vidora-icon name="check_circle" class="pick-added-icon" [size]="18"></vidora-icon>
+            }
+            }
+          </button>
+          } @empty {
+          <p class="dialog-empty-note">No music playlists yet. Create one above.</p>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+  }
+
+  <!-- ADD SONGS TO OPEN PLAYLIST PICKER -->
+  @if (addSongsPickerOpen()) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Add Songs to Playlist"
+    (click)="closeAddSongsPicker()">
+    <div class="music-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Select Songs ({{ addSongsPickerSelectedIds().size }})</h3>
+        <button type="button" class="m3-icon-btn" (click)="closeAddSongsPicker()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+      <div class="music-dialog-body">
+        <div class="playlist-picker-list" style="max-height: 50vh;">
+          @for (song of musicService.tracks(); track song.id) {
+          @let picked = addSongsPickerSelectedIds().has(song.id);
+          <button type="button" class="playlist-pick-row" (click)="toggleAddSongPick(song.id)">
+            <vidora-icon [name]="picked ? 'check_box' : 'check_box_outline_blank'" [size]="20"></vidora-icon>
+            <div class="pick-meta">
+              <span class="pick-name">{{ song.title }}</span>
+              <span class="pick-count">{{ song.artist }}</span>
+            </div>
+          </button>
+          }
+        </div>
+      </div>
+      <footer class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="closeAddSongsPicker()">Cancel</button>
+        <button type="button" class="m3-btn-filled" [disabled]="addSongsPickerSelectedIds().size === 0"
+          (click)="confirmAddSongsPicker()">
+          Add Selected
+        </button>
+      </footer>
+    </div>
+  </div>
+  }
+
+  <!-- RENAME PLAYLIST MODAL -->
+  @if (renamePlaylistTarget(); as rpl) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Rename Playlist"
+    (click)="renamePlaylistTarget.set(null)">
+    <div class="music-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Rename Playlist</h3>
+        <button type="button" class="m3-icon-btn" (click)="renamePlaylistTarget.set(null)" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+      <div class="music-dialog-body">
+        <input type="text" class="dialog-text-input" [value]="renamePlaylistInput()"
+          (input)="renamePlaylistInput.set($any($event.target).value ?? '')" (keydown.enter)="saveRenamePlaylist()"
+          placeholder="Playlist name" autofocus />
+      </div>
+      <footer class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="renamePlaylistTarget.set(null)">Cancel</button>
+        <button type="button" class="m3-btn-filled" [disabled]="!renamePlaylistInput().trim()"
+          (click)="saveRenamePlaylist()">Save</button>
+      </footer>
+    </div>
+  </div>
+  }
+
+  <!-- DELETE PLAYLIST CONFIRMATION MODAL -->
+  @if (deletePlaylistConfirm(); as dpl) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Delete Playlist"
+    (click)="deletePlaylistConfirm.set(null)">
+    <div class="music-dialog-card confirm-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <div class="warning-icon-wrap" aria-hidden="true">
+        <vidora-icon name="delete_outline" [size]="30"></vidora-icon>
+      </div>
+      <h3 class="confirm-headline">Delete playlist "{{ dpl.name }}"?</h3>
+      <p class="confirm-subcopy">This removes the playlist only; your audio files remain safely on
+        your device.</p>
+      <div class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="deletePlaylistConfirm.set(null)">Cancel</button>
+        <button type="button" class="m3-btn-filled danger-btn" (click)="confirmDeletePlaylist()">Delete
+          Playlist</button>
+      </div>
+    </div>
+  </div>
+  }
+
+  <!-- RENAME AUDIO FILE MODAL -->
+  @if (activeRenameTrack(); as renTrack) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Rename Track" (click)="closeRenameModal()">
+    <div class="music-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Rename Audio</h3>
+        <button type="button" class="m3-icon-btn" (click)="closeRenameModal()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body">
+        <label class="dialog-input-label" for="musicRenameInput">Track Name</label>
+        <input id="musicRenameInput" type="text" class="dialog-text-input" [value]="renameInputTitle()"
+          (input)="onRenameInput($event)" (keydown.enter)="saveRename()" placeholder="Enter new track name"
+          autocomplete="off" autofocus />
+        <p class="dialog-hint-text">Original: {{ renTrack.title }}</p>
+      </div>
+
+      <footer class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="closeRenameModal()">Cancel</button>
+        <button type="button" class="m3-btn-filled" [disabled]="!renameInputTitle().trim()"
+          (click)="saveRename()">Save</button>
+      </footer>
+    </div>
+  </div>
+  }
+
+  <!-- DETAILS INFO MODAL -->
+  @if (activeInfoTrack(); as infoTrack) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Audio Details" (click)="closeInfoModal()">
+    <div class="music-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Audio Details</h3>
+        <button type="button" class="m3-icon-btn" (click)="closeInfoModal()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body info-rows-wrap">
+        <div class="info-row"><span class="label">Title</span><span class="value">{{ infoTrack.title
+            }}</span></div>
+        @if (infoTrack.fileName) {
+        <div class="info-row"><span class="label">File Name</span><span class="value">{{
+            infoTrack.fileName }}</span>
+        </div>
+        }
+        <div class="info-row"><span class="label">Artist</span><span class="value">{{ infoTrack.artist
+            }}</span></div>
+        <div class="info-row"><span class="label">Album</span><span class="value">{{ infoTrack.album
+            }}</span></div>
+        <div class="info-row"><span class="label">Format</span><span class="value">{{
+            getFormatTag(infoTrack) }} ({{
+            infoTrack.mimeType || 'audio/mpeg' }})</span></div>
+        @if (activeInfoMeta(); as meta) {
+        @if (meta.genre) { <div class="info-row"><span class="label">Genre</span><span class="value">{{
+            meta.genre
+            }}</span></div> }
+        @if (meta.year) { <div class="info-row"><span class="label">Year</span><span class="value">{{
+            meta.year
+            }}</span></div> }
+        @if (meta.trackNumber) {
+        <div class="info-row"><span class="label">Track Number</span><span class="value">{{
+            meta.trackNumber }}{{
+            meta.discNumber ? ' · Disc ' + meta.discNumber : '' }}</span></div>
+        }
+        @if (meta.composer) { <div class="info-row"><span class="label">Composer</span><span class="value">{{
+            meta.composer }}</span></div> }
+        @if (formatAudioSpecs(meta); as specs) { <div class="info-row"><span class="label">Audio
+            Quality</span><span class="value">{{ specs }}</span></div> }
+        }
+        <div class="info-row"><span class="label">Duration</span><span class="value">{{
+            formatDuration(infoTrack.duration) }}</span></div>
+        <div class="info-row"><span class="label">File Size</span><span class="value">{{
+            formatFileSize(infoTrack.size)
+            }}</span></div>
+        <div class="info-row"><span class="label">Folder</span><span class="value">{{
+            infoTrack.folderName || 'Music'
+            }}</span></div>
+        <div class="info-row"><span class="label">Date Added</span><span class="value">{{
+            formatDate(infoTrack.dateAdded) }}</span></div>
+        <div class="info-row"><span class="label">Storage Path</span><span class="value path">{{
+            infoTrack.path ||
+            infoTrack.uri }}</span></div>
+      </div>
+
+      <footer class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="closeInfoModal()">Close</button>
+        <button type="button" class="m3-btn-filled" (click)="playTrackFromInfo(infoTrack)">
+          <vidora-icon name="play_arrow" [size]="18"></vidora-icon>
+          <span>Play</span>
+        </button>
+      </footer>
+    </div>
+  </div>
+  }
+
+  <!-- DELETE OPTIONS + CONFIRMATION MODAL (SINGLE OR BULK) -->
+  @if (activeDeleteTracks().length > 0) {
+  @let delTargets = activeDeleteTracks();
+  @let firstDel = delTargets[0];
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Delete Audio" (click)="closeDeleteModal()">
+    @if (deleteModalStep() === 'options') {
+    <div class="music-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Delete {{ delTargets.length === 1 ? 'Audio Track' : delTargets.length + ' Audio Tracks' }}
+        </h3>
+        <button type="button" class="m3-icon-btn" (click)="closeDeleteModal()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body">
+        <div class="audio-delete-preview">
+          <div class="track-art-box">
+            @if (musicService.getTrackArtwork(firstDel); as delArt) {
+            <img [src]="delArt" alt="" />
+            } @else {
+            <div class="art-placeholder">
+              <vidora-icon name="music_note" [size]="20"></vidora-icon>
+            </div>
+            }
+          </div>
+          <div class="preview-meta">
+            <h4>{{ delTargets.length === 1 ? firstDel.title : delTargets.length + ' selected tracks'
+              }}</h4>
+            <p>
+              @if (delTargets.length === 1) {
+              {{ firstDel.artist }} · {{ formatFileSize(firstDel.size) }} · {{
+              formatDuration(firstDel.duration) }}
+              } @else {
+              Includes "{{ firstDel.title }}" and {{ delTargets.length - 1 }} more
+              }
+            </p>
+          </div>
+        </div>
+
+        <div class="delete-options-group">
+          <div class="option-row-card" (click)="selectDeleteOption('recycle')" role="button" tabindex="0">
+            <div class="option-icon-box recycle-tint">
+              <vidora-icon name="delete_outline" [size]="22"></vidora-icon>
+            </div>
+            <div class="option-content-col">
+              <span class="option-main-title">Move to Recycle Bin</span>
+              <span class="option-sub-desc">Restorable • Auto-deleted permanently after 30 days</span>
+            </div>
+          </div>
+
+          <div class="option-row-card danger-option" (click)="selectDeleteOption('permanent')" role="button"
+            tabindex="0">
+            <div class="option-icon-box danger-tint">
+              <vidora-icon name="delete_forever" [size]="22"></vidora-icon>
+            </div>
+            <div class="option-content-col">
+              <span class="option-main-title danger-text">Permanently Delete</span>
+              <span class="option-sub-desc">Irreversible • Immediately erase from device</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    } @else {
+    <div class="music-dialog-card confirm-card m3-dialog-surface" (click)="$event.stopPropagation()">
+      <div class="warning-icon-wrap" aria-hidden="true">
+        <vidora-icon [name]="deleteTargetMode() === 'permanent' ? 'delete_forever' : 'delete_outline'"
+          [size]="30"></vidora-icon>
+      </div>
+      <h3 class="confirm-headline">
+        {{ deleteTargetMode() === 'recycle'
+        ? (delTargets.length === 1 ? 'Move this song to Recycle Bin?' : 'Move ' + delTargets.length +
+        ' songs to Recycle
+        Bin?')
+        : (delTargets.length === 1 ? 'Permanently delete this song?' : 'Permanently delete ' +
+        delTargets.length + '
+        songs?') }}
+      </h3>
+      <p class="confirm-subcopy">
+        <strong>"{{ delTargets.length === 1 ? firstDel.title : delTargets.length + ' selected tracks'
+          }}"</strong>
+        {{ deleteTargetMode() === 'recycle'
+        ? 'will be stored safely in Settings > Recycle Bin and auto-deleted after 30 days.'
+        : 'will be erased permanently from device storage. This cannot be undone.' }}
+      </p>
+      <div class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="closeDeleteModal()">Cancel</button>
+        <button type="button" class="m3-btn-filled" [class.danger-btn]="deleteTargetMode() === 'permanent'"
+          (click)="confirmDeleteAction()">
+          {{ deleteTargetMode() === 'recycle' ? 'Move to Bin' : 'Delete Forever' }}
+        </button>
+      </div>
+    </div>
+    }
+  </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- PHASE 5 MODALS: STATS, SMART BUILDER, M3U, BACKUP, TAGS  -->
+  <!-- ========================================================= -->
+
+  <!-- MUSIC STATISTICS & LISTENING ANALYTICS MODAL -->
+  @if (statsModalOpen()) {
+  @let summary = analyticsSummary();
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Music Statistics" (click)="closeStatsModal()">
+    <div class="music-dialog-card p5-large-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Listening Statistics</h3>
+        <button type="button" class="m3-icon-btn" (click)="closeStatsModal()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body p5-scroll-body">
+        <div class="p5-filter-pills">
+          <button type="button" class="p5-chip" [class.active]="statsDateFilter() === 'today'"
+            (click)="statsDateFilter.set('today')">Today</button>
+          <button type="button" class="p5-chip" [class.active]="statsDateFilter() === '7d'"
+            (click)="statsDateFilter.set('7d')">Last 7 Days</button>
+          <button type="button" class="p5-chip" [class.active]="statsDateFilter() === '30d'"
+            (click)="statsDateFilter.set('30d')">Last 30 Days</button>
+          <button type="button" class="p5-chip" [class.active]="statsDateFilter() === 'all'"
+            (click)="statsDateFilter.set('all')">All Time</button>
+        </div>
+
+        <div class="p5-metrics-grid">
+          <div class="p5-metric-box">
+            <span class="pm-label">Total Songs</span>
+            <strong class="pm-value">{{ summary.totalSongs }}</strong>
+          </div>
+          <div class="p5-metric-box">
+            <span class="pm-label">Listening Time</span>
+            <strong class="pm-value">{{ formatListeningTime(summary.totalListeningMs) }}</strong>
+          </div>
+          <div class="p5-metric-box">
+            <span class="pm-label">Total Plays</span>
+            <strong class="pm-value">{{ summary.totalPlays }}</strong>
+          </div>
+          <div class="p5-metric-box">
+            <span class="pm-label">Top Artist</span>
+            <strong class="pm-value">{{ summary.topArtists[0]?.artist || '—' }}</strong>
+          </div>
+        </div>
+
+        <div class="p5-subtab-bar">
+          <button type="button" class="p5-subtab" [class.active]="statsSubTab() === 'overview'"
+            (click)="statsSubTab.set('overview')">Top Charts</button>
+          <button type="button" class="p5-subtab" [class.active]="statsSubTab() === 'history'"
+            (click)="statsSubTab.set('history')">History ({{ summary.history.length }})</button>
+          <button type="button" class="p5-subtab" [class.active]="statsSubTab() === 'added'"
+            (click)="statsSubTab.set('added')">Recently Added</button>
+        </div>
+
+        @if (statsSubTab() === 'overview') {
+        <div class="p5-stats-section">
+          <h4>Most Played Songs</h4>
+          @for (item of summary.topSongs.slice(0, 8); track item.trackId; let idx = $index) {
+          <div class="p5-stat-row" (click)="item.track && playTrack(item.track)">
+            <span class="psr-rank">{{ idx + 1 }}</span>
+            <div class="psr-meta">
+              <strong>{{ item.title }}</strong>
+              <span>{{ item.artist }}</span>
+            </div>
+            <span class="psr-badge">{{ item.playCount }} plays</span>
+          </div>
+          } @empty {
+          <p class="p5-empty-hint">Play a song for 10+ seconds to start building listening statistics.</p>
+          }
+
+          <h4>Most Played Artists</h4>
+          @for (art of summary.topArtists.slice(0, 6); track art.artist; let idx = $index) {
+          <div class="p5-stat-row">
+            <span class="psr-rank">{{ idx + 1 }}</span>
+            <div class="psr-meta">
+              <strong>{{ art.artist }}</strong>
+              <span>{{ art.songCount }} songs · {{ formatListeningTime(art.listenedMs) }}</span>
+            </div>
+            <span class="psr-badge">{{ art.playCount }} plays</span>
+          </div>
+          }
+
+          <h4>Most Played Albums</h4>
+          @for (alb of summary.topAlbums.slice(0, 6); track alb.album + alb.artist; let idx = $index) {
+          <div class="p5-stat-row">
+            <span class="psr-rank">{{ idx + 1 }}</span>
+            <div class="psr-meta">
+              <strong>{{ alb.album }}</strong>
+              <span>{{ alb.artist }}</span>
+            </div>
+            <span class="psr-badge">{{ alb.playCount }} plays</span>
+          </div>
+          }
+        </div>
+        } @else if (statsSubTab() === 'history') {
+        <div class="p5-stats-section">
+          @for (ev of summary.history; track ev.id) {
+          <div class="p5-stat-row">
+            <vidora-icon name="history" [size]="16"></vidora-icon>
+            <div class="psr-meta">
+              <strong>{{ ev.title }}</strong>
+              <span>{{ ev.artist }} · {{ formatDate(ev.playedAt) }}</span>
+            </div>
+            <span class="psr-badge">{{ formatListeningTime(ev.listenedMs) }}</span>
+          </div>
+          } @empty {
+          <p class="p5-empty-hint">No listening history in this time range yet.</p>
+          }
+        </div>
+        } @else {
+        <div class="p5-stats-section">
+          @for (t of summary.recentlyAdded.slice(0, 15); track t.id) {
+          <div class="p5-stat-row" (click)="playTrack(t, summary.recentlyAdded)">
+            <vidora-icon name="music_note" [size]="16"></vidora-icon>
+            <div class="psr-meta">
+              <strong>{{ t.title }}</strong>
+              <span>{{ t.artist }} · {{ formatDuration(t.duration) }}</span>
+            </div>
+          </div>
+          }
+        </div>
+        }
+
+        <p class="dialog-hint-text">Local &amp; private: analytics never leave your device.</p>
+
+        @if (clearStatsConfirmOpen()) {
+        <div class="p5-warning-box">
+          <p>Clear all listening history, play counts, and listening time?</p>
+          <div class="music-dialog-footer">
+            <button type="button" class="m3-btn-outlined" (click)="clearStatsConfirmOpen.set(false)">Cancel</button>
+            <button type="button" class="m3-btn-filled danger-btn" (click)="confirmClearListeningHistory()">Clear
+              All</button>
+          </div>
+        </div>
+        } @else {
+        <div class="music-dialog-footer" style="margin-top: 10px;">
+          <button type="button" class="m3-btn-outlined" (click)="clearStatsConfirmOpen.set(true)">Clear History</button>
+          <button type="button" class="m3-btn-filled" (click)="closeStatsModal()">Done</button>
+        </div>
+        }
+      </div>
+    </div>
+  </div>
+  }
+
+  <!-- CUSTOM SMART PLAYLIST BUILDER MODAL -->
+  @if (smartBuilderOpen()) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Smart Playlist Builder"
+    (click)="closeSmartBuilder()">
+    <div class="music-dialog-card p5-large-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>{{ smartBuilderEditingId() ? 'Edit Smart Playlist' : 'New Smart Playlist' }}</h3>
+        <button type="button" class="m3-icon-btn" (click)="closeSmartBuilder()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body p5-scroll-body">
+        <label class="dialog-input-label">Playlist Name</label>
+        <input type="text" class="dialog-text-input" [ngModel]="smartBuilderName()"
+          (ngModelChange)="smartBuilderName.set($event)" placeholder="e.g. Late Night Classics" />
+
+        <div class="p5-row-between" style="margin-top: 10px;">
+          <span class="dialog-input-label" style="margin: 0;">Match Condition</span>
+          <div class="p5-filter-pills compact">
+            <button type="button" class="p5-chip" [class.active]="smartBuilderMatchMode() === 'all'"
+              (click)="smartBuilderMatchMode.set('all')">ALL (AND)</button>
+            <button type="button" class="p5-chip" [class.active]="smartBuilderMatchMode() === 'any'"
+              (click)="smartBuilderMatchMode.set('any')">ANY (OR)</button>
+          </div>
+        </div>
+
+        <div class="p5-rules-list">
+          @for (rule of smartBuilderRules(); track rule.id) {
+          <div class="p5-rule-card">
+            <select class="p5-select" [ngModel]="rule.field" (ngModelChange)="onSmartRuleFieldChange(rule.id, $event)">
+              <option value="artist">Artist</option>
+              <option value="album">Album</option>
+              <option value="genre">Genre</option>
+              <option value="durationSec">Duration (sec)</option>
+              <option value="playCount">Play Count</option>
+              <option value="dateAddedDays">Date Added (days)</option>
+              <option value="lastPlayedDays">Last Played (days)</option>
+              <option value="isFavorite">Favorite Status</option>
+            </select>
+            <select class="p5-select" [ngModel]="rule.operator"
+              (ngModelChange)="onSmartRuleOperatorChange(rule.id, $event)">
+              @for (op of getOperatorsForRuleField(rule.field); track op.id) {
+              <option [value]="op.id">{{ op.label }}</option>
+              }
+            </select>
+            @if (rule.field !== 'isFavorite' && rule.operator !== 'never') {
+            <input
+              [type]="(rule.field === 'artist' || rule.field === 'album' || rule.field === 'genre') ? 'text' : 'number'"
+              class="p5-rule-input" [ngModel]="rule.value" (ngModelChange)="onSmartRuleValueChange(rule.id, $event)"
+              placeholder="Value..." />
+            }
+            <button type="button" class="m3-icon-btn" (click)="removeSmartBuilderRule(rule.id)"
+              aria-label="Remove rule">
+              <vidora-icon name="close" [size]="18"></vidora-icon>
+            </button>
+          </div>
+          }
+        </div>
+
+        <button type="button" class="m3-btn-tonal" style="width: 100%; margin-top: 8px;"
+          (click)="addSmartBuilderRule()">
+          <vidora-icon name="add" [size]="16"></vidora-icon>
+          <span>Add Rule</span>
+        </button>
+
+        <div class="p5-sort-grid">
+          <div>
+            <label class="dialog-input-label">Sort By</label>
+            <select class="p5-select" [ngModel]="smartBuilderSortBy()" (ngModelChange)="smartBuilderSortBy.set($event)">
+              <option value="playCount">Play Count</option>
+              <option value="lastPlayedAt">Recently Played</option>
+              <option value="dateAdded">Date Added</option>
+              <option value="duration">Duration</option>
+              <option value="title">Title</option>
+              <option value="artist">Artist</option>
+              <option value="favoriteAt">Recently Favorited</option>
+            </select>
+          </div>
+          <div>
+            <label class="dialog-input-label">Order</label>
+            <select class="p5-select" [ngModel]="smartBuilderSortDir()"
+              (ngModelChange)="smartBuilderSortDir.set($event)">
+              <option value="desc">Descending</option>
+              <option value="asc">Ascending</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <footer class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="closeSmartBuilder()">Cancel</button>
+        <button type="button" class="m3-btn-filled" (click)="saveSmartPlaylistFromBuilder()">Save Smart
+          Playlist</button>
+      </footer>
+    </div>
+  </div>
+  }
+
+  <!-- M3U / M3U8 IMPORT PREVIEW MODAL -->
+  @if (m3uImportModalOpen() && m3uImportResult(); as m3u) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Review M3U Import"
+    (click)="closeM3uImportModal()">
+    <div class="music-dialog-card p5-large-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Import M3U Playlist</h3>
+        <button type="button" class="m3-icon-btn" (click)="closeM3uImportModal()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body p5-scroll-body">
+        <label class="dialog-input-label">Playlist Name</label>
+        <input type="text" class="dialog-text-input" [ngModel]="m3uImportPlaylistName()"
+          (ngModelChange)="m3uImportPlaylistName.set($event)" />
+
+        <div class="p5-metrics-grid" style="margin-top: 12px;">
+          <div class="p5-metric-box">
+            <span class="pm-label">Matched</span>
+            <strong class="pm-value">{{ m3u.matchedTracks.length }}</strong>
+          </div>
+          <div class="p5-metric-box">
+            <span class="pm-label">Missing</span>
+            <strong class="pm-value">{{ m3u.unresolvedEntries.length }}</strong>
+          </div>
+          <div class="p5-metric-box">
+            <span class="pm-label">Duplicates Skipped</span>
+            <strong class="pm-value">{{ m3u.skippedDuplicates }}</strong>
+          </div>
+          <div class="p5-metric-box">
+            <span class="pm-label">Format</span>
+            <strong class="pm-value">{{ m3u.isExtendedM3u ? '#EXTM3U' : 'Plain M3U' }}</strong>
+          </div>
+        </div>
+
+        @if (m3u.unresolvedEntries.length > 0) {
+        <button type="button" class="m3-btn-outlined" style="width: 100%; margin-top: 10px;"
+          (click)="m3uShowUnresolved.set(!m3uShowUnresolved())">
+          {{ m3uShowUnresolved() ? 'Hide Unresolved Tracks' : 'Show ' + m3u.unresolvedEntries.length + ' Unresolved
+          Tracks' }}
+        </button>
+        @if (m3uShowUnresolved()) {
+        <div class="p5-unresolved-list">
+          @for (u of m3u.unresolvedEntries; track u.lineNumber + u.rawLocation) {
+          <div class="p5-unresolved-row">
+            <strong>{{ u.displayLabel }}</strong>
+            <span>Line {{ u.lineNumber }} · {{ u.reason }}</span>
+          </div>
+          }
+        </div>
+        }
+        }
+      </div>
+
+      <footer class="music-dialog-footer">
+        <button type="button" class="m3-btn-outlined" (click)="closeM3uImportModal()">Cancel</button>
+        <button type="button" class="m3-btn-filled" [disabled]="m3u.matchedTracks.length === 0"
+          (click)="confirmSaveImportedM3u()">
+          Save Playlist ({{ m3u.matchedTracks.length }})
+        </button>
+      </footer>
+    </div>
+  </div>
+  }
+
+  <!-- MUSIC LIBRARY BACKUP & RESTORE MODAL -->
+  @if (backupModalOpen()) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Music Backup & Restore"
+    (click)="closeBackupModal()">
+    <div class="music-dialog-card p5-large-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Backup &amp; Restore</h3>
+        <button type="button" class="m3-icon-btn" (click)="closeBackupModal()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body p5-scroll-body">
+        <input #backupWebFileInput type="file" accept=".json,application/json" style="display: none"
+          (change)="onWebBackupFileSelected($event)" />
+
+        <p class="dialog-hint-text" style="margin-top: 0;">
+          Exports playlists, smart playlists, favorites, listening statistics, EQ/DSP preferences, and imported lyrics.
+          Audio binaries are not included.
+        </p>
+
+        <div class="p5-backup-actions">
+          <button type="button" class="m3-btn-filled" [disabled]="backupBusy()" (click)="createMusicLibraryBackup()">
+            <vidora-icon name="backup" [size]="18"></vidora-icon>
+            <span>Create Backup File</span>
+          </button>
+          <button type="button" class="m3-btn-tonal" [disabled]="backupBusy()"
+            (click)="pickBackupForPreview(backupWebFileInput)">
+            <vidora-icon name="upload_file" [size]="18"></vidora-icon>
+            <span>Restore from Backup</span>
+          </button>
+        </div>
+
+        @if (backupLastStatus()) {
+        <div class="p5-status-banner">{{ backupLastStatus() }}</div>
+        }
+
+        @if (backupPreview(); as prev) {
+        <div class="p5-backup-preview">
+          @if (!prev.valid) {
+          <div class="p5-warning-box">
+            <strong>Backup Validation Failed</strong>
+            <p>{{ prev.error }}</p>
+          </div>
+          } @else {
+          <h4>Restore Preview (Verified v{{ prev.schemaVersion }})</h4>
+          <p class="dialog-hint-text">Created {{ formatDate(prev.manifest?.createdAtMs || 0) }} · Integrity Checksum OK
+          </p>
+          <div class="p5-metrics-grid">
+            <div class="p5-metric-box">
+              <span class="pm-label">Playlists</span>
+              <strong class="pm-value">{{ prev.counts.manualPlaylists }}</strong>
+            </div>
+            <div class="p5-metric-box">
+              <span class="pm-label">Smart Playlists</span>
+              <strong class="pm-value">{{ prev.counts.smartPlaylists }}</strong>
+            </div>
+            <div class="p5-metric-box">
+              <span class="pm-label">Favorites Matched</span>
+              <strong class="pm-value">{{ prev.counts.favoritesMatched }} / {{ prev.counts.favoritesTotal }}</strong>
+            </div>
+            <div class="p5-metric-box">
+              <span class="pm-label">History / Lyrics</span>
+              <strong class="pm-value">{{ prev.counts.historyEvents }} / {{ prev.counts.importedLyrics }}</strong>
+            </div>
+          </div>
+
+          @for (w of prev.warnings; track w) {
+          <p class="p5-warn-line">• {{ w }}</p>
+          }
+
+          <label class="dialog-input-label" style="margin-top: 10px;">Restore Strategy</label>
+          <div class="p5-filter-pills">
+            <button type="button" class="p5-chip" [class.active]="backupRestoreMode() === 'merge'"
+              (click)="backupRestoreMode.set('merge')">Merge with Current</button>
+            <button type="button" class="p5-chip" [class.active]="backupRestoreMode() === 'replace'"
+              (click)="backupRestoreMode.set('replace')">Replace Current</button>
+          </div>
+          @if (backupRestoreMode() === 'replace') {
+          <p class="dialog-hint-text">A local recovery snapshot of your current data will be saved before replacing.</p>
+          }
+
+          <div class="music-dialog-footer" style="margin-top: 12px;">
+            <button type="button" class="m3-btn-outlined" (click)="backupPreview.set(null)">Cancel</button>
+            <button type="button" class="m3-btn-filled" [disabled]="backupBusy()"
+              (click)="confirmApplyBackupRestore()">Apply Restore</button>
+          </div>
+          }
+        </div>
+        }
+      </div>
+    </div>
+  </div>
+  }
+
+  <!-- AUDIO TAG EDITOR MODAL -->
+  @if (tagEditorTrack(); as tagTrack) {
+  <div class="modal-backdrop m3-dialog-scrim" role="dialog" aria-label="Edit Audio Tags" (click)="closeTagEditor()">
+    <div class="music-dialog-card p5-large-dialog m3-dialog-surface" (click)="$event.stopPropagation()">
+      <header class="music-dialog-header">
+        <h3>Audio Tag Editor</h3>
+        <button type="button" class="m3-icon-btn" (click)="closeTagEditor()" aria-label="Close">
+          <vidora-icon name="close" [size]="20"></vidora-icon>
+        </button>
+      </header>
+
+      <div class="music-dialog-body p5-scroll-body">
+        @if (tagEditorLoading()) {
+        <div class="music-empty-state" style="padding: 24px 12px;">
+          <div class="loading-spinner"></div>
+          <p>Inspecting file format and tags…</p>
+        </div>
+        } @else if (tagEditorInspection(); as insp) {
+        <div class="p5-status-banner">
+          <strong>Format: {{ insp.container }}</strong>
+          <span> · {{ insp.reason }}</span>
+        </div>
+
+        @if (tagEditorError()) {
+        <div class="p5-warning-box">
+          <p>{{ tagEditorError() }}</p>
+        </div>
+        }
+
+        @if (!insp.editable) {
+        <div class="info-rows-wrap" style="margin-top: 10px;">
+          <div class="info-row"><span class="label">Title</span><span class="value">{{ insp.tags.title || '—' }}</span>
+          </div>
+          <div class="info-row"><span class="label">Artist</span><span class="value">{{ insp.tags.artist || '—'
+              }}</span></div>
+          <div class="info-row"><span class="label">Album</span><span class="value">{{ insp.tags.album || '—' }}</span>
+          </div>
+          <div class="info-row"><span class="label">Genre</span><span class="value">{{ insp.tags.genre || '—' }}</span>
+          </div>
+          <div class="info-row"><span class="label">Year</span><span class="value">{{ insp.tags.year || '—' }}</span>
+          </div>
+        </div>
+        } @else if (tagEditorConfirmStep()) {
+        <h4>Confirm Metadata Overwrite</h4>
+        <p class="dialog-hint-text">Embedded artwork and unrelated tags will be preserved. The following fields will be
+          updated:</p>
+        <div class="p5-diff-list">
+          @for (ch of getChangedTagSummary(); track ch.label) {
+          <div class="p5-diff-row">
+            <strong>{{ ch.label }}:</strong>
+            <span>"{{ ch.before }}" → "{{ ch.after }}"</span>
+          </div>
+          }
+        </div>
+        <div class="music-dialog-footer" style="margin-top: 12px;">
+          <button type="button" class="m3-btn-outlined" [disabled]="tagEditorSaving()"
+            (click)="tagEditorConfirmStep.set(false)">Back</button>
+          <button type="button" class="m3-btn-filled" [disabled]="tagEditorSaving()" (click)="confirmSaveAudioTags()">
+            {{ tagEditorSaving() ? 'Saving…' : 'Confirm Overwrite' }}
+          </button>
+        </div>
+        } @else {
+        @let draft = tagEditorDraft();
+        <div class="p5-tag-form">
+          <label class="dialog-input-label">Title</label>
+          <input type="text" class="dialog-text-input" [ngModel]="draft.title"
+            (ngModelChange)="updateTagDraftField('title', $event)" />
+
+          <label class="dialog-input-label">Artist</label>
+          <input type="text" class="dialog-text-input" [ngModel]="draft.artist"
+            (ngModelChange)="updateTagDraftField('artist', $event)" />
+
+          <label class="dialog-input-label">Album</label>
+          <input type="text" class="dialog-text-input" [ngModel]="draft.album"
+            (ngModelChange)="updateTagDraftField('album', $event)" />
+
+          <label class="dialog-input-label">Album Artist</label>
+          <input type="text" class="dialog-text-input" [ngModel]="draft.albumArtist"
+            (ngModelChange)="updateTagDraftField('albumArtist', $event)" />
+
+          <div class="p5-sort-grid">
+            <div>
+              <label class="dialog-input-label">Genre</label>
+              <input type="text" class="dialog-text-input" [ngModel]="draft.genre"
+                (ngModelChange)="updateTagDraftField('genre', $event)" />
+            </div>
+            <div>
+              <label class="dialog-input-label">Year</label>
+              <input type="text" class="dialog-text-input" [ngModel]="draft.year"
+                (ngModelChange)="updateTagDraftField('year', $event)" />
+            </div>
+          </div>
+
+          <div class="p5-sort-grid">
+            <div>
+              <label class="dialog-input-label">Track Number</label>
+              <input type="text" class="dialog-text-input" [ngModel]="draft.trackNumber"
+                (ngModelChange)="updateTagDraftField('trackNumber', $event)" />
+            </div>
+            <div>
+              <label class="dialog-input-label">Disc Number</label>
+              <input type="text" class="dialog-text-input" [ngModel]="draft.discNumber"
+                (ngModelChange)="updateTagDraftField('discNumber', $event)" />
+            </div>
+          </div>
+
+          <label class="dialog-input-label">Composer</label>
+          <input type="text" class="dialog-text-input" [ngModel]="draft.composer"
+            (ngModelChange)="updateTagDraftField('composer', $event)" />
+
+          <label class="dialog-input-label">Comment</label>
+          <input type="text" class="dialog-text-input" [ngModel]="draft.comment"
+            (ngModelChange)="updateTagDraftField('comment', $event)" />
+        </div>
+        <div class="music-dialog-footer" style="margin-top: 12px;">
+          <button type="button" class="m3-btn-outlined" (click)="closeTagEditor()">Cancel</button>
+          <button type="button" class="m3-btn-filled" (click)="requestSaveTagConfirm()">Preview &amp; Save</button>
+        </div>
+        }
+        }
+      </div>
+    </div>
+  </div>
+  }
+
+  <!-- Toast Notification -->
+  @if (toastMessage()) {
+  <div class="music-toast" role="status">{{ toastMessage() }}</div>
+  }
+</div>

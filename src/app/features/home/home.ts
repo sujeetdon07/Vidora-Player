@@ -19,12 +19,14 @@ import { Video } from '../../core/models/video';
 import { SortLayoutSheetComponent } from '../../shared/components/sort-layout-sheet/sort-layout-sheet.component';
 import { VidoraIconComponent } from '../../shared/components/vidora-icon';
 import { NativeAdCardComponent } from '../../shared/components/native-ad-card/native-ad-card.component';
+import { AppBottomNavComponent } from '../../shared/components/app-bottom-nav/app-bottom-nav.component';
 import { AdMobService } from '../../core/services/admob';
 import { RecycleBinService } from '../../core/services/recycle-bin';
 import { VaultService } from '../../core/services/vault';
 import { FeedbackService } from '../../core/services/feedback';
 import { ProblemReportService } from '../../core/services/problem-report';
 import { AppInfoService } from '../../core/services/app-info';
+import { MusicPlayerService } from '../../core/services/music-player.service';
 
 export interface AppLanguageItem {
   code: string;
@@ -38,7 +40,7 @@ export const APP_MODAL_LANGUAGES: AppLanguageItem[] = SUPPORTED_LANGUAGES;
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [CommonModule, FormsModule, SortLayoutSheetComponent, VidoraIconComponent, NativeAdCardComponent],
+  imports: [CommonModule, FormsModule, SortLayoutSheetComponent, VidoraIconComponent, NativeAdCardComponent, AppBottomNavComponent],
   templateUrl: './home.html',
   styleUrl: './home.scss',
 })
@@ -59,6 +61,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
   readonly sortLayout = inject(SortLayoutService);
   readonly translationService = inject(TranslationService);
   readonly admobService = inject(AdMobService);
+  readonly musicService = inject(MusicPlayerService);
 
   private readonly navCleanups: (() => void)[] = [];
 
@@ -114,7 +117,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
   // Recycle Bin State
   readonly recycleBinService = inject(RecycleBinService);
   readonly recycleBinVideos = computed(() => this.recycleBinService.trashedVideos().map((t) => t.video));
-  readonly recycleBinCount = this.recycleBinService.trashedCount;
+  readonly recycleBinCount = this.recycleBinService.totalTrashedCount;
 
   // Active Playlist Drilldown & Video Selection State
   readonly activePlaylist = signal<Playlist | null>(null);
@@ -231,6 +234,10 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
       const isOverlayOpen = this.isAnyHomeOverlayOpen();
       this.admobService.setOverlayActive('home-overlays', isOverlayOpen);
     }, { allowSignalWrites: true });
+
+    effect(() => {
+      this.musicService.setMiniPlayerSuppressed('home-folder-select', this.folderSelectionMode());
+    });
   }
 
   // FAQ State (Screenshot Spec)
@@ -281,6 +288,16 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
       id: 'audio_sync',
       question: 'How do I fix audio out of sync with video?',
       answer: 'Tap the Audio settings icon during playback and use the "Audio Sync Delay" adjustment slider (+/- milliseconds) to bring audio and dialogue back into perfect synchronization with video.'
+    },
+    {
+      id: 'music_player',
+      question: 'How does the offline Music Player work?',
+      answer: 'Tap Music in the bottom navigation bar to browse Songs, Folders, Albums, Artists, and Favorites with horizontal swipe navigation. Music continues playing in the background with notification controls, sleep timer, playback speed, and a mini-player bar across Music and Home.'
+    },
+    {
+      id: 'status_saver',
+      question: 'How do I save WhatsApp & Business statuses?',
+      answer: 'Tap Status Saver in the bottom navigation bar, choose WA or Business, and tap Allow Folder Access to pick the ".Statuses" directory (tap the 3-dots menu -> Show hidden files if hidden). Swipe between Videos, Photos, and Saved tabs and tap Download to export to Chaupal Statuses.'
     }
   ];
 
@@ -578,7 +595,7 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
 
     // Home folders are ALWAYS strictly alphabetical A-Z (case-insensitive, natural numeric sort).
     // Completely independent of Library sort preferences.
-    list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    list.sort((a, b) => Home.folderCollator.compare(a.name, b.name));
 
     return list;
   });
@@ -1140,7 +1157,14 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
     }
   }
 
+  private static readonly folderCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  private searchDebounceTimer: any = null;
+
   ngOnDestroy(): void {
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = null;
+    }
     this.admobService.setOverlayActive('home-overlays', false);
     if (this.contentPanel?.nativeElement) {
       this.videoState.setHomeScroll(this.contentPanel.nativeElement.scrollTop);
@@ -1223,13 +1247,28 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
   toggleSearch(): void {
     this.searchActive.update(v => !v);
     if (!this.searchActive()) {
+      if (this.searchDebounceTimer) {
+        clearTimeout(this.searchDebounceTimer);
+        this.searchDebounceTimer = null;
+      }
       this.searchQuery.set('');
     }
   }
 
   onSearchInput(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
-    this.searchQuery.set(value);
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = null;
+    }
+    if (!value) {
+      this.searchQuery.set('');
+      return;
+    }
+    this.searchDebounceTimer = setTimeout(() => {
+      this.searchDebounceTimer = null;
+      this.searchQuery.set(value);
+    }, 120);
   }
 
   // =========================================================
@@ -1256,6 +1295,11 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
     this.settingsActive.set(false);
     this.activeSettingModal.set(null);
     this.router.navigate(['/manual'], { queryParams: { from: 'settings', scroll: this.savedSettingsScrollTop, subpage: currentModal || undefined } });
+  }
+
+  openMusicNowPlaying(): void {
+    void this.admobService.detachAllNativeViews();
+    void this.router.navigate(['/music'], { queryParams: { nowPlaying: '1' } });
   }
 
   updateSetting(key: keyof PlayerSettings, value: any): void {
@@ -1988,8 +2032,20 @@ export class Home implements OnInit, OnDestroy, AfterViewInit {
     return `${(mb / 1024).toFixed(2)} GB`;
   }
 
+  readonly videoPermissionState = this.libraryService.videoPermissionState;
+  readonly videoPermPermanentlyDenied = this.libraryService.videoPermPermanentlyDenied;
+  readonly partialPermBannerDismissed = signal(false);
+
+  dismissPartialPermBanner(): void {
+    this.partialPermBannerDismissed.set(true);
+  }
+
+  async manageVideoAccess(openSettings = false): Promise<void> {
+    await this.libraryService.manageVideoPermission(openSettings);
+  }
+
   rescanMediaFolders(): void {
-    void this.libraryService.scanDeviceVideos();
+    void this.libraryService.scanDeviceVideos(true);
     this.showToast('Rescanning device video folders...');
   }
 

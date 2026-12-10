@@ -96,6 +96,22 @@ interface VideoScannerPlugin {
     folderDeleted?: boolean;
     error?: string;
   }>;
+  checkPermissions(): Promise<{
+    state: 'GRANTED_FULL' | 'GRANTED_PARTIAL' | 'DENIED' | 'UNAVAILABLE';
+    granted: boolean;
+    isPartial: boolean;
+    permanentlyDenied?: boolean;
+    canSelectMore?: boolean;
+  }>;
+  requestVideoPermission(options?: { openSettingsIfBlocked?: boolean }): Promise<{
+    state: 'GRANTED_FULL' | 'GRANTED_PARTIAL' | 'DENIED' | 'UNAVAILABLE';
+    granted: boolean;
+    isPartial: boolean;
+    permanentlyDenied?: boolean;
+    canSelectMore?: boolean;
+    openedSettings?: boolean;
+  }>;
+  openAppSettings(): Promise<{ opened: boolean }>;
   checkStorageAccess(): Promise<{ granted: boolean; apiLevel?: number }>;
   requestStorageAccess(): Promise<{ opened: boolean; granted?: boolean }>;
   moveToTrash(options: {
@@ -251,6 +267,28 @@ class VideoScannerWeb extends WebPlugin implements VideoScannerPlugin {
   }> {
     return { success: true, deletedVideosCount: 0, folderDeleted: true };
   }
+  async checkPermissions(): Promise<{
+    state: 'GRANTED_FULL' | 'GRANTED_PARTIAL' | 'DENIED' | 'UNAVAILABLE';
+    granted: boolean;
+    isPartial: boolean;
+    permanentlyDenied?: boolean;
+    canSelectMore?: boolean;
+  }> {
+    return { state: 'GRANTED_FULL', granted: true, isPartial: false, permanentlyDenied: false, canSelectMore: false };
+  }
+  async requestVideoPermission(): Promise<{
+    state: 'GRANTED_FULL' | 'GRANTED_PARTIAL' | 'DENIED' | 'UNAVAILABLE';
+    granted: boolean;
+    isPartial: boolean;
+    permanentlyDenied?: boolean;
+    canSelectMore?: boolean;
+    openedSettings?: boolean;
+  }> {
+    return { state: 'GRANTED_FULL', granted: true, isPartial: false, permanentlyDenied: false, canSelectMore: false };
+  }
+  async openAppSettings(): Promise<{ opened: boolean }> {
+    return { opened: true };
+  }
   async checkStorageAccess(): Promise<{ granted: boolean; apiLevel?: number }> {
     return { granted: true, apiLevel: 33 };
   }
@@ -374,9 +412,16 @@ export class LibraryService {
 
   readonly libraryVideos = this.videos.asReadonly();
   readonly isScanning = signal(false);
+  readonly videoPermissionState = signal<'GRANTED_FULL' | 'GRANTED_PARTIAL' | 'DENIED'>('GRANTED_FULL');
+  readonly videoPermPermanentlyDenied = signal(false);
+  readonly videoPermCanSelectMore = signal(false);
+
+  private static readonly SCAN_COOLDOWN_MS = 10_000;
 
   private debounceTimer: any = null;
   private isScanPending = false;
+  private lastScanCompletedAt = 0;
+  private isGeneratingThumbnails = false;
 
   private readonly restoredOverrides = new Map<string, VaultRestoreState>();
 
@@ -429,7 +474,7 @@ export class LibraryService {
     try {
       void App.addListener('appStateChange', ({ isActive }) => {
         if (isActive) {
-          void this.scanDeviceVideos();
+          void this.handleForegroundResume();
         }
       });
     } catch {
@@ -455,7 +500,7 @@ export class LibraryService {
     }
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
-      void this.scanDeviceVideos();
+      void this.scanDeviceVideos(true);
     }, 800);
   }
 
@@ -633,7 +678,77 @@ export class LibraryService {
    * - Preserves cached thumbnails and watch metrics
    * - Never blocks UI or touches router navigation history
    */
-  async scanDeviceVideos(): Promise<Video[]> {
+  private async handleForegroundResume(): Promise<void> {
+    const prevState = this.videoPermissionState();
+    const prevCount = this.videos().length;
+    await this.refreshVideoPermissionState();
+    const nextState = this.videoPermissionState();
+    // Force immediate scan if user just returned from App Settings or selected more media
+    const permissionImproved =
+      prevState !== nextState ||
+      (prevState === 'GRANTED_PARTIAL' && nextState === 'GRANTED_PARTIAL' && prevCount === 0);
+    await this.scanDeviceVideos(permissionImproved);
+  }
+
+  async refreshVideoPermissionState(): Promise<'GRANTED_FULL' | 'GRANTED_PARTIAL' | 'DENIED'> {
+    if (!Capacitor.isNativePlatform()) {
+      this.videoPermissionState.set('GRANTED_FULL');
+      this.videoPermPermanentlyDenied.set(false);
+      this.videoPermCanSelectMore.set(false);
+      return 'GRANTED_FULL';
+    }
+    try {
+      const res = await VideoScanner.checkPermissions();
+      const state: 'GRANTED_FULL' | 'GRANTED_PARTIAL' | 'DENIED' =
+        res?.state === 'GRANTED_PARTIAL'
+          ? 'GRANTED_PARTIAL'
+          : res?.state === 'GRANTED_FULL'
+            ? 'GRANTED_FULL'
+            : 'DENIED';
+      this.videoPermissionState.set(state);
+      this.videoPermPermanentlyDenied.set(Boolean(res?.permanentlyDenied));
+      this.videoPermCanSelectMore.set(Boolean(res?.canSelectMore ?? (state === 'GRANTED_PARTIAL')));
+      return state;
+    } catch {
+      return this.videoPermissionState();
+    }
+  }
+
+  async manageVideoPermission(openSettings = false): Promise<boolean> {
+    if (!Capacitor.isNativePlatform()) return true;
+    try {
+      if (openSettings) {
+        await VideoScanner.openAppSettings();
+        return false;
+      }
+      const res = await VideoScanner.requestVideoPermission({ openSettingsIfBlocked: true });
+      const state: 'GRANTED_FULL' | 'GRANTED_PARTIAL' | 'DENIED' =
+        res?.state === 'GRANTED_PARTIAL'
+          ? 'GRANTED_PARTIAL'
+          : res?.state === 'GRANTED_FULL'
+            ? 'GRANTED_FULL'
+            : 'DENIED';
+      this.videoPermissionState.set(state);
+      this.videoPermPermanentlyDenied.set(Boolean(res?.permanentlyDenied));
+      this.videoPermCanSelectMore.set(Boolean(res?.canSelectMore ?? (state === 'GRANTED_PARTIAL')));
+      if (state !== 'DENIED') {
+        await this.scanDeviceVideos(true);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  protected fetchNativeVideos(): Promise<{ videos: NativeVideo[]; count: number }> {
+    return VideoScanner.scanVideos();
+  }
+
+  async scanDeviceVideos(force = false): Promise<Video[]> {
+    if (!force && this.videos().length > 0 && Date.now() - this.lastScanCompletedAt < LibraryService.SCAN_COOLDOWN_MS) {
+      return this.videos();
+    }
     if (this.isScanning()) {
       this.isScanPending = true;
       return this.videos();
@@ -658,7 +773,8 @@ export class LibraryService {
     }
 
     try {
-      const result = await VideoScanner.scanVideos();
+      const result = await this.fetchNativeVideos();
+      void this.refreshVideoPermissionState();
 
       if (!result?.videos) {
         return this.videos();
@@ -815,6 +931,7 @@ export class LibraryService {
 
       // Update signal and storage
       this.videos.set(reconciledVideos);
+      this.lastScanCompletedAt = Date.now();
       this.persist();
 
       // Trigger background thumbnail extraction for newly discovered media
@@ -823,12 +940,13 @@ export class LibraryService {
       return reconciledVideos;
     } catch (error) {
       console.warn('LibraryService: MediaStore scan encountered an issue:', error);
+      void this.refreshVideoPermissionState();
       return this.videos();
     } finally {
       this.isScanning.set(false);
       if (this.isScanPending) {
         this.isScanPending = false;
-        setTimeout(() => void this.scanDeviceVideos(), 500);
+        setTimeout(() => void this.scanDeviceVideos(true), 500);
       }
     }
   }
@@ -1307,53 +1425,80 @@ export class LibraryService {
   }
 
   private async generateThumbnailsForMissing(): Promise<void> {
+    if (this.isGeneratingThumbnails) return;
     const list = this.videos();
     const missing = list.filter((v) => (!v.thumbnail || v.thumbnail.startsWith('data:')) && v.src);
     if (!missing.length) return;
 
-    if (Capacitor.isNativePlatform()) {
-      let updatedAny = false;
-      for (const video of missing) {
-        try {
-          const rawId = video.id.startsWith('device-') ? video.id.replace('device-', '') : video.id;
-          const uri = video.nativeUri || video.src;
-          const durMs = video.duration ? Math.round(video.duration * 1000) : 0;
-          const res = await (VideoScanner as any).getVideoThumbnail({ id: rawId, uri, duration: durMs });
-          if (res?.thumbnail) {
-            const thumbUrl = Capacitor.convertFileSrc(res.thumbnail);
-            this.videos.update((current) =>
-              current.map((v) => (v.id === video.id ? { ...v, thumbnail: thumbUrl } : v))
-            );
-            updatedAny = true;
-            this.schedulePersist(600);
+    this.isGeneratingThumbnails = true;
+    const pendingUpdates = new Map<string, string>();
+    const flushUpdates = (persistNow = false) => {
+      if (pendingUpdates.size === 0) return;
+      const batch = new Map(pendingUpdates);
+      pendingUpdates.clear();
+      this.videos.update((current) => {
+        let changed = false;
+        const next = current.map((v) => {
+          const thumb = batch.get(v.id);
+          if (thumb && v.thumbnail !== thumb) {
+            changed = true;
+            return { ...v, thumbnail: thumb };
           }
-        } catch {
-          // Keep placeholder on error
-        }
-      }
-      if (updatedAny) {
+          return v;
+        });
+        return changed ? next : current;
+      });
+      if (persistNow) {
         this.persist();
+      } else {
+        this.schedulePersist(600);
       }
-    } else {
-      // Web fallback
-      let updatedAny = false;
-      for (const video of missing) {
-        try {
-          const thumb = await this.extractVideoThumbnailFrame(video.src);
-          if (thumb) {
-            this.videos.update((current) =>
-              current.map((v) => (v.id === video.id ? { ...v, thumbnail: thumb } : v))
-            );
-            updatedAny = true;
-            this.schedulePersist(600);
+    };
+
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const concurrency = 3;
+        let nextIndex = 0;
+        const worker = async () => {
+          while (nextIndex < missing.length) {
+            const video = missing[nextIndex++];
+            try {
+              const rawId = video.id.startsWith('device-') ? video.id.replace('device-', '') : video.id;
+              const uri = video.nativeUri || video.src;
+              const durMs = video.duration ? Math.round(video.duration * 1000) : 0;
+              const res = await (VideoScanner as any).getVideoThumbnail({ id: rawId, uri, duration: durMs });
+              if (res?.thumbnail) {
+                pendingUpdates.set(video.id, Capacitor.convertFileSrc(res.thumbnail));
+                if (pendingUpdates.size >= 10) {
+                  flushUpdates(false);
+                }
+              }
+            } catch {
+              // Keep placeholder on error
+            }
           }
-        } catch (e) {
-          console.warn(`LibraryService: Thumbnail generation failed for ${video.title}`, e);
+        };
+        await Promise.all(Array.from({ length: Math.min(concurrency, missing.length) }, () => worker()));
+        flushUpdates(true);
+      } else {
+        // Web fallback
+        for (const video of missing) {
+          try {
+            const thumb = await this.extractVideoThumbnailFrame(video.src);
+            if (thumb) {
+              pendingUpdates.set(video.id, thumb);
+              if (pendingUpdates.size >= 6) {
+                flushUpdates(false);
+              }
+            }
+          } catch (e) {
+            console.warn(`LibraryService: Thumbnail generation failed for ${video.title}`, e);
+          }
         }
+        flushUpdates(true);
       }
-      if (updatedAny) {
-        this.persist();
-      }
+    } finally {
+      this.isGeneratingThumbnails = false;
     }
   }
 
@@ -1419,7 +1564,7 @@ export class LibraryService {
         video.src = '';
         try {
           video.load();
-        } catch (e) {}
+        } catch (e) { }
         video.remove();
       };
 
@@ -1609,7 +1754,7 @@ export class LibraryService {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText && video.src) {
       try {
         await navigator.clipboard.writeText(video.src);
-      } catch {}
+      } catch { }
     }
   }
 

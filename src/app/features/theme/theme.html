@@ -109,11 +109,37 @@
                 <span class="active-pill">{{ t('theme.active', 'Active') }}</span>
               }
             </div>
-            <p class="mode-desc">{{ t('theme.darkDesc', 'Cinematic OLED deep black theme designed for immersive night viewing.') }}</p>
+            <p class="mode-desc">{{ t('theme.darkDesc', 'Balanced deep slate theme crafted for comfortable night browsing.') }}</p>
           </div>
 
           <div class="mode-radio-box">
             <div class="radio-circle" [class.checked]="activeMode() === 'dark'"></div>
+          </div>
+        </div>
+
+        <!-- 4: AMOLED BLACK THEME -->
+        <div 
+          class="base-mode-card"
+          [class.active]="activeMode() === 'amoled'"
+          (click)="selectBaseMode('amoled')"
+        >
+          <div class="mode-icon-wrapper amoled-icon-bg">
+            <vidora-icon name="dark_mode"></vidora-icon>
+          </div>
+
+          <div class="mode-info">
+            <div class="mode-title-row">
+              <span class="mode-step-badge">4</span>
+              <h3>{{ t('theme.amoled', 'AMOLED Pure Black') }}</h3>
+              @if (activeMode() === 'amoled') {
+                <span class="active-pill">{{ t('theme.active', 'Active') }}</span>
+              }
+            </div>
+            <p class="mode-desc">{{ t('theme.amoledDesc', 'True #000000 black surfaces engineered for OLED screens and minimal power draw.') }}</p>
+          </div>
+
+          <div class="mode-radio-box">
+            <div class="radio-circle" [class.checked]="activeMode() === 'amoled'"></div>
           </div>
         </div>
 

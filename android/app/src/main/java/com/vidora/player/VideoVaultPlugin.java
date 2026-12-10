@@ -1,7 +1,10 @@
 package com.vidora.player;
 
+import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -16,6 +19,10 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Log;
 
+import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.biometric.BiometricManager;
@@ -36,6 +43,7 @@ import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.security.spec.KeySpec;
+import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
@@ -56,11 +64,68 @@ public class VideoVaultPlugin extends Plugin {
 
     // Thread-safe tracking of actively transferring video keys to prevent duplicate native operations globally
     private final java.util.Set<String> activeTransferKeys = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    private ActivityResultLauncher<IntentSenderRequest> intentSenderLauncher = null;
+    private PluginCall pendingIntentCall = null;
+    private Runnable pendingOnSuccess = null;
+    private Runnable pendingOnFailure = null;
 
     @Override
     public void load() {
         super.load();
         cleanupIncompleteOperations();
+        registerIntentSenderLauncher();
+    }
+
+    private void registerIntentSenderLauncher() {
+        try {
+            intentSenderLauncher = getBridge().registerForActivityResult(
+                new ActivityResultContracts.StartIntentSenderForResult(),
+                result -> {
+                    Runnable success = pendingOnSuccess;
+                    Runnable failure = pendingOnFailure;
+                    PluginCall call = pendingIntentCall;
+                    pendingOnSuccess = null;
+                    pendingOnFailure = null;
+                    pendingIntentCall = null;
+                    if (result.getResultCode() == Activity.RESULT_OK) {
+                        if (success != null) {
+                            new Thread(success).start();
+                        }
+                    } else {
+                        if (failure != null) {
+                            new Thread(failure).start();
+                        } else if (call != null) {
+                            call.reject("User cancelled permission request");
+                        }
+                    }
+                }
+            );
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to register intentSenderLauncher: " + e.getMessage());
+        }
+    }
+
+    private void requestUserPermissionForIntent(PendingIntent pendingIntent, PluginCall call, Runnable onSuccess, Runnable onFailure) {
+        if (intentSenderLauncher == null || pendingIntent == null) {
+            if (onFailure != null) onFailure.run();
+            else if (call != null) call.reject("Unable to request permission for file modification");
+            return;
+        }
+        pendingIntentCall = call;
+        pendingOnSuccess = onSuccess;
+        pendingOnFailure = onFailure;
+        getActivity().runOnUiThread(() -> {
+            try {
+                IntentSenderRequest request = new IntentSenderRequest.Builder(pendingIntent.getIntentSender()).build();
+                intentSenderLauncher.launch(request);
+            } catch (Exception e) {
+                pendingIntentCall = null;
+                pendingOnSuccess = null;
+                pendingOnFailure = null;
+                if (onFailure != null) onFailure.run();
+                else if (call != null) call.reject("Failed to launch confirmation dialog: " + e.getMessage());
+            }
+        });
     }
 
     // =========================================================
@@ -143,54 +208,23 @@ public class VideoVaultPlugin extends Plugin {
     }
 
     // =========================================================
-    // STORAGE ACCESS (MANAGE_EXTERNAL_STORAGE FOR DELETION)
+    // STORAGE ACCESS (SAFE STUBS FOR SCOPED STORAGE)
     // =========================================================
-
-    public static boolean hasAllFilesAccess(Context context) {
-        if (AndroidCompatibility.isAtLeastAndroid11()) {
-            return Environment.isExternalStorageManager();
-        }
-        return true;
-    }
 
     @PluginMethod
     public void checkStorageAccess(PluginCall call) {
-        boolean granted = hasAllFilesAccess(getContext());
         JSObject res = new JSObject();
-        res.put("granted", granted);
+        res.put("granted", true);
         res.put("apiLevel", Build.VERSION.SDK_INT);
         call.resolve(res);
     }
 
     @PluginMethod
     public void requestStorageAccess(PluginCall call) {
-        if (AndroidCompatibility.isAtLeastAndroid11()) {
-            try {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                intent.setData(Uri.parse("package:" + getContext().getPackageName()));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                getContext().startActivity(intent);
-                JSObject res = new JSObject();
-                res.put("opened", true);
-                call.resolve(res);
-            } catch (Exception e) {
-                try {
-                    Intent intent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    getContext().startActivity(intent);
-                    JSObject res = new JSObject();
-                    res.put("opened", true);
-                    call.resolve(res);
-                } catch (Exception e2) {
-                    call.reject("Failed to open storage settings: " + e2.getMessage(), e2);
-                }
-            }
-        } else {
-            JSObject res = new JSObject();
-            res.put("opened", false);
-            res.put("granted", true);
-            call.resolve(res);
-        }
+        JSObject res = new JSObject();
+        res.put("opened", false);
+        res.put("granted", true);
+        call.resolve(res);
     }
 
     @PluginMethod
@@ -531,13 +565,6 @@ public class VideoVaultPlugin extends Plugin {
                 Context context = getContext();
                 ContentResolver resolver = context.getContentResolver();
 
-                // 1. Check storage management permission on Android 11+ (API 30+)
-                if (AndroidCompatibility.isAtLeastAndroid11() && !Environment.isExternalStorageManager()) {
-                    Log.w(TAG, "HIDE_RESULT: FAILED_MISSING_STORAGE_PERMISSION");
-                    call.reject("All Files Access (Manage Storage) permission is required to hide videos. Please enable permission in Settings.");
-                    return;
-                }
-
                 // 2. Resolve real physical source file
                 File srcFile = resolvePhysicalSourceFile(context, pathStr, uriStr, idStr);
                 String resolvedSourcePath = (srcFile != null) ? srcFile.getAbsolutePath() : (pathStr != null ? pathStr : "");
@@ -572,6 +599,28 @@ public class VideoVaultPlugin extends Plugin {
                         ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
                         : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
                     contentUri = ContentUris.withAppendedId(baseUri, mediaId);
+                }
+                if (contentUri == null && srcFile != null && srcFile.exists()) {
+                    try {
+                        Cursor c = resolver.query(
+                            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                            new String[]{MediaStore.Video.Media._ID},
+                            MediaStore.Video.Media.DATA + "=?",
+                            new String[]{srcFile.getAbsolutePath()},
+                            null
+                        );
+                        if (c != null) {
+                            if (c.moveToFirst()) {
+                                long id = c.getLong(c.getColumnIndexOrThrow(MediaStore.Video.Media._ID));
+                                Uri baseUri = AndroidCompatibility.isAtLeastAndroid10()
+                                    ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                                    : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                                contentUri = ContentUris.withAppendedId(baseUri, id);
+                                mediaId = id;
+                            }
+                            c.close();
+                        }
+                    } catch (Exception ignored) {}
                 }
 
                 long sourceLength = (srcFile != null && srcFile.exists()) ? srcFile.length() : 0;
@@ -809,76 +858,78 @@ public class VideoVaultPlugin extends Plugin {
                 Log.i(TAG, "PHYSICAL_DELETE_RESULT: " + physicalDeleteResult);
                 Log.i(TAG, "SOURCE_EXISTS_AFTER_DELETE: " + sourceExistsAfterDelete);
 
-                if (sourceExistsAfterDelete) {
-                    if (destFile != null && destFile.exists()) {
-                        destFile.delete();
+                final File finalDestFile = destFile;
+                final String finalVaultId = vaultId;
+                final String finalResolvedSourcePath = resolvedSourcePath;
+                final Uri finalContentUri = contentUri;
+                final long finalMediaId = mediaId;
+                final String finalActiveTransferKey = activeTransferKey;
+                final File finalSrcFile = srcFile;
+                final String finalUriStr = uriStr;
+
+                Runnable onHideSuccess = () -> {
+                    try {
+                        if (finalSrcFile != null && !finalSrcFile.exists()) {
+                            try {
+                                MediaScannerConnection.scanFile(context, new String[]{finalSrcFile.getAbsolutePath()}, null, null);
+                            } catch (Exception ignored) {}
+                        }
+                        if (finalMediaId > 0) {
+                            try {
+                                File cachedThumb = new File(context.getCacheDir(), "video_thumbnails/thumb_" + finalMediaId + ".jpg");
+                                if (cachedThumb.exists()) cachedThumb.delete();
+                            } catch (Exception ignored) {}
+                        }
+                        String privateThumbPath = extractPrivateThumbnail(finalDestFile, finalVaultId);
+                        JSObject res = new JSObject();
+                        res.put("success", true);
+                        res.put("vaultId", finalVaultId);
+                        res.put("vaultPath", finalDestFile.getAbsolutePath());
+                        res.put("vaultUri", Uri.fromFile(finalDestFile).toString());
+                        res.put("size", finalDestFile.length());
+                        res.put("title", title);
+                        res.put("originalPath", finalResolvedSourcePath);
+                        res.put("originalUri", finalContentUri != null ? finalContentUri.toString() : (finalUriStr != null ? finalUriStr : ""));
+                        res.put("originalFolderName", folderName);
+                        res.put("originalFolderPath", folderPath);
+                        res.put("mimeType", mimeType);
+                        res.put("hiddenAt", System.currentTimeMillis());
+                        if (privateThumbPath != null) {
+                            res.put("thumbnail", privateThumbPath);
+                        }
+                        call.resolve(res);
+                    } finally {
+                        if (finalActiveTransferKey != null) {
+                            activeTransferKeys.remove(finalActiveTransferKey);
+                        }
                     }
-                    Log.e(TAG, "VAULT_EXISTS_FINAL: false");
-                    Log.e(TAG, "HIDE_RESULT: FAILED_SOURCE_STILL_EXISTS");
-                    call.reject("Failed to delete original public video file (" + resolvedSourcePath + "). Vault operation rolled back. Ensure All Files Access permission is granted.");
-                    return;
-                }
+                };
 
-                long mediaStoreEnd = System.currentTimeMillis();
-                long mediaStoreDurationMs = mediaStoreEnd - mediaStoreStart;
-                Log.i(TAG, "MEDIASTORE_END: " + mediaStoreEnd);
-                Log.i(TAG, "MEDIASTORE_TIME_MS: " + mediaStoreDurationMs);
-
-                long scanStart = System.currentTimeMillis();
-                Log.i(TAG, "SCAN_START: " + scanStart);
-                if (srcFile != null && !srcFile.exists()) {
+                Runnable onHideFailure = () -> {
                     try {
-                        MediaScannerConnection.scanFile(
-                            context,
-                            new String[]{srcFile.getAbsolutePath()},
-                            null,
-                            (scannedPath, scannedUri) -> {
-                                Log.d(TAG, "MediaScanner purged dead path: " + scannedPath);
-                            }
-                        );
-                    } catch (Exception ignored) {}
-                }
-                long scanEnd = System.currentTimeMillis();
-                long scanDurationMs = scanEnd - scanStart;
-                Log.i(TAG, "SCAN_END: " + scanEnd);
-                Log.i(TAG, "SCAN_TIME_MS: " + scanDurationMs);
+                        if (finalDestFile != null && finalDestFile.exists()) {
+                            finalDestFile.delete();
+                        }
+                    } finally {
+                        if (finalActiveTransferKey != null) {
+                            activeTransferKeys.remove(finalActiveTransferKey);
+                        }
+                    }
+                    call.reject("Failed to remove video from public storage. Vault operation rolled back.");
+                };
 
-                if (mediaId > 0) {
+                if (!sourceExistsAfterDelete) {
+                    onHideSuccess.run();
+                } else if (contentUri != null && AndroidCompatibility.isAtLeastAndroid11()) {
                     try {
-                        File cachedThumb = new File(context.getCacheDir(), "video_thumbnails/thumb_" + mediaId + ".jpg");
-                        if (cachedThumb.exists()) cachedThumb.delete();
-                    } catch (Exception ignored) {}
+                        PendingIntent pi = MediaStore.createDeleteRequest(resolver, Collections.singletonList(contentUri));
+                        requestUserPermissionForIntent(pi, call, onHideSuccess, onHideFailure);
+                    } catch (Exception e) {
+                        onHideFailure.run();
+                    }
+                } else {
+                    onHideFailure.run();
                 }
-
-                long thumbStart = System.currentTimeMillis();
-                String privateThumbPath = extractPrivateThumbnail(destFile, vaultId);
-                long thumbEnd = System.currentTimeMillis();
-                long thumbDurationMs = thumbEnd - thumbStart;
-                Log.i(TAG, "THUMBNAIL_TIME_MS: " + thumbDurationMs);
-
-                long hideComplete = System.currentTimeMillis();
-                long totalTimeMs = hideComplete - hideStartTime;
-                Log.i(TAG, "HIDE_COMPLETE: " + hideComplete);
-                Log.i(TAG, "TOTAL_TIME_MS: " + totalTimeMs);
-                Log.i(TAG, "TIMING_BREAKDOWN (HIDE): TRANSFER=" + transferDurationMs + "ms (" + transferMethod + "), MEDIASTORE=" + mediaStoreDurationMs + "ms, SCAN=" + scanDurationMs + "ms, THUMBNAIL=" + thumbDurationMs + "ms, TOTAL=" + totalTimeMs + "ms");
-
-                JSObject res = new JSObject();
-                res.put("success", true);
-                res.put("vaultId", vaultId);
-                res.put("vaultPath", destFile.getAbsolutePath());
-                res.put("vaultUri", Uri.fromFile(destFile).toString());
-                res.put("size", destFile.length());
-                res.put("title", title);
-                res.put("originalPath", resolvedSourcePath);
-                res.put("originalUri", contentUri != null ? contentUri.toString() : (uriStr != null ? uriStr : ""));
-                res.put("originalFolderName", folderName);
-                res.put("originalFolderPath", folderPath);
-                res.put("mimeType", mimeType);
-                res.put("hiddenAt", System.currentTimeMillis());
-                if (privateThumbPath != null) {
-                    res.put("thumbnail", privateThumbPath);
-                }
-                call.resolve(res);
 
             } catch (Exception error) {
                 if (tmpFile != null && tmpFile.exists()) {
@@ -1046,56 +1097,136 @@ public class VideoVaultPlugin extends Plugin {
                     Log.w(TAG, "UNHIDE: Direct rename attempt threw: " + moveErr.getMessage() + "; falling back to FILE_CHANNEL");
                 }
 
+                boolean restoredViaMediaStore = false;
+                Uri mediaStoreRestoredUri = null;
+
                 // Fallback: If not moved via atomic rename, use efficient FileChannel NIO transfer with real progress
                 if (!restoredViaMove) {
                     transferMethod = "FILE_CHANNEL";
-                    tmpPublicFile = new File(targetFolder, targetFile.getName() + ".tmp");
-                    if (tmpPublicFile.exists()) tmpPublicFile.delete();
-
-                    try (FileInputStream fis = new FileInputStream(vaultFile);
-                         FileOutputStream fos = new FileOutputStream(tmpPublicFile);
-                         java.nio.channels.FileChannel inChannel = fis.getChannel();
-                         java.nio.channels.FileChannel outChannel = fos.getChannel()) {
-
-                        long totalBytes = inChannel.size();
-                        long transferred = 0;
-                        long chunkSize = 8 * 1024 * 1024; // 8 MB chunks
-                        long lastNotifiedTime = 0;
-
-                        while (transferred < totalBytes) {
-                            long count = inChannel.transferTo(transferred, chunkSize, outChannel);
-                            if (count <= 0) break;
-                            transferred += count;
-
-                            long now = System.currentTimeMillis();
-                            if (now - lastNotifiedTime >= 250 || transferred >= totalBytes) {
-                                lastNotifiedTime = now;
-                                int percent = totalBytes > 0 ? (int) Math.max(0, Math.min(100, (transferred * 100) / totalBytes)) : 0;
-                                JSObject progressData = new JSObject();
-                                progressData.put("bytesTransferred", transferred);
-                                progressData.put("totalBytes", totalBytes);
-                                progressData.put("percentage", percent);
-                                progressData.put("isFinalizing", false);
-                                progressData.put("transferMethod", "FILE_CHANNEL");
-                                progressData.put("title", title);
-                                notifyListeners("vaultUnhideProgress", progressData);
-                            }
-                        }
-                        outChannel.force(true);
-                    }
-
-                    // Verify transferred file
-                    if (!tmpPublicFile.exists() || (vaultLength > 0 && tmpPublicFile.length() != vaultLength)) {
+                    boolean fileChannelSucceeded = false;
+                    try {
+                        tmpPublicFile = new File(targetFolder, targetFile.getName() + ".tmp");
                         if (tmpPublicFile.exists()) tmpPublicFile.delete();
-                        call.reject("Restoration verification failed: size mismatch");
-                        return;
+
+                        try (FileInputStream fis = new FileInputStream(vaultFile);
+                             FileOutputStream fos = new FileOutputStream(tmpPublicFile);
+                             java.nio.channels.FileChannel inChannel = fis.getChannel();
+                             java.nio.channels.FileChannel outChannel = fos.getChannel()) {
+
+                            long totalBytes = inChannel.size();
+                            long transferred = 0;
+                            long chunkSize = 8 * 1024 * 1024; // 8 MB chunks
+                            long lastNotifiedTime = 0;
+
+                            while (transferred < totalBytes) {
+                                long count = inChannel.transferTo(transferred, chunkSize, outChannel);
+                                if (count <= 0) break;
+                                transferred += count;
+
+                                long now = System.currentTimeMillis();
+                                if (now - lastNotifiedTime >= 250 || transferred >= totalBytes) {
+                                    lastNotifiedTime = now;
+                                    int percent = totalBytes > 0 ? (int) Math.max(0, Math.min(100, (transferred * 100) / totalBytes)) : 0;
+                                    JSObject progressData = new JSObject();
+                                    progressData.put("bytesTransferred", transferred);
+                                    progressData.put("totalBytes", totalBytes);
+                                    progressData.put("percentage", percent);
+                                    progressData.put("isFinalizing", false);
+                                    progressData.put("transferMethod", "FILE_CHANNEL");
+                                    progressData.put("title", title);
+                                    notifyListeners("vaultUnhideProgress", progressData);
+                                }
+                            }
+                            outChannel.force(true);
+                        }
+
+                        // Verify transferred file
+                        if (tmpPublicFile.exists() && (vaultLength <= 0 || tmpPublicFile.length() == vaultLength)) {
+                            if (tmpPublicFile.renameTo(targetFile)) {
+                                fileChannelSucceeded = true;
+                            } else {
+                                tmpPublicFile.delete();
+                            }
+                        } else {
+                            if (tmpPublicFile.exists()) tmpPublicFile.delete();
+                        }
+                    } catch (Exception copyErr) {
+                        Log.w(TAG, "UNHIDE: Direct FileChannel copy failed: " + copyErr.getMessage() + "; falling back to MediaStore insert");
+                        if (tmpPublicFile != null && tmpPublicFile.exists()) {
+                            try { tmpPublicFile.delete(); } catch (Exception ignored) {}
+                        }
                     }
 
-                    // Finalize destination from .tmp to targetFile
-                    if (!tmpPublicFile.renameTo(targetFile)) {
-                        tmpPublicFile.delete();
-                        call.reject("Failed to finalize restored video file");
-                        return;
+                    if (!fileChannelSucceeded) {
+                        if (AndroidCompatibility.isAtLeastAndroid10()) {
+                            // Scoped Storage fallback: Write directly into MediaStore Movies
+                            try {
+                                ContentResolver resolver = getContext().getContentResolver();
+                                ContentValues values = new ContentValues();
+                                values.put(MediaStore.Video.Media.DISPLAY_NAME, targetFile.getName());
+                                values.put(MediaStore.Video.Media.MIME_TYPE, mimeType);
+                                String relPath = Environment.DIRECTORY_MOVIES;
+                                if (originalFolderName != null && !originalFolderName.trim().isEmpty() && !originalFolderName.equalsIgnoreCase("Movies") && !originalFolderName.equalsIgnoreCase("Internal Storage")) {
+                                    relPath = relPath + "/" + originalFolderName.trim();
+                                }
+                                values.put(MediaStore.Video.Media.RELATIVE_PATH, relPath);
+                                values.put(MediaStore.Video.Media.IS_PENDING, 1);
+
+                                Uri insertedUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+                                if (insertedUri == null) {
+                                    if (activeTransferKey != null) activeTransferKeys.remove(activeTransferKey);
+                                    call.reject("Failed to create MediaStore entry for restoration");
+                                    return;
+                                }
+
+                                try (InputStream in = new FileInputStream(vaultFile);
+                                     OutputStream out = resolver.openOutputStream(insertedUri)) {
+                                    if (out == null) {
+                                        if (activeTransferKey != null) activeTransferKeys.remove(activeTransferKey);
+                                        call.reject("Failed to open MediaStore output stream");
+                                        return;
+                                    }
+                                    byte[] buf = new byte[65536];
+                                    int len;
+                                    long transferred = 0;
+                                    long lastNotifiedTime = 0;
+                                    while ((len = in.read(buf)) > 0) {
+                                        out.write(buf, 0, len);
+                                        transferred += len;
+                                        long now = System.currentTimeMillis();
+                                        if (now - lastNotifiedTime >= 250 || transferred >= vaultLength) {
+                                            lastNotifiedTime = now;
+                                            int percent = vaultLength > 0 ? (int) Math.max(0, Math.min(100, (transferred * 100) / vaultLength)) : 0;
+                                            JSObject progressData = new JSObject();
+                                            progressData.put("bytesTransferred", transferred);
+                                            progressData.put("totalBytes", vaultLength);
+                                            progressData.put("percentage", percent);
+                                            progressData.put("isFinalizing", false);
+                                            progressData.put("transferMethod", "MEDIASTORE_STREAM");
+                                            progressData.put("title", title);
+                                            notifyListeners("vaultUnhideProgress", progressData);
+                                        }
+                                    }
+                                    out.flush();
+                                }
+                                ContentValues pendingVal = new ContentValues();
+                                pendingVal.put(MediaStore.Video.Media.IS_PENDING, 0);
+                                resolver.update(insertedUri, pendingVal, null, null);
+                                restoredViaMediaStore = true;
+                                mediaStoreRestoredUri = insertedUri;
+                                targetFile = new File("/storage/emulated/0/" + relPath + "/" + targetFile.getName());
+                                transferMethod = "MEDIASTORE_STREAM";
+                            } catch (Exception msErr) {
+                                Log.e(TAG, "UNHIDE: MediaStore insert streaming failed: " + msErr.getMessage(), msErr);
+                                if (activeTransferKey != null) activeTransferKeys.remove(activeTransferKey);
+                                call.reject("Failed to restore video via MediaStore: " + msErr.getMessage());
+                                return;
+                            }
+                        } else {
+                            if (activeTransferKey != null) activeTransferKeys.remove(activeTransferKey);
+                            call.reject("Restoration verification failed: could not write to target destination");
+                            return;
+                        }
                     }
                 }
 
@@ -1114,6 +1245,36 @@ public class VideoVaultPlugin extends Plugin {
                 finalizeObj.put("transferMethod", transferMethod);
                 finalizeObj.put("title", title);
                 notifyListeners("vaultUnhideProgress", finalizeObj);
+
+                if (restoredViaMediaStore) {
+                    try {
+                        vaultFile.delete();
+                    } catch (Exception ignored) {}
+                    try {
+                        String name = vaultFile.getName();
+                        int dot = name.lastIndexOf('.');
+                        String id = dot > 0 ? name.substring(0, dot) : name;
+                        File thumb = new File(getVaultThumbsDir(), id + ".jpg");
+                        if (thumb.exists()) thumb.delete();
+                    } catch (Exception ignored) {}
+
+                    long unhideComplete = System.currentTimeMillis();
+                    long totalTimeMs = unhideComplete - unhideStartTime;
+                    Log.i(TAG, "UNHIDE_COMPLETE: " + unhideComplete);
+                    Log.i(TAG, "TOTAL_TIME_MS: " + totalTimeMs);
+                    Log.i(TAG, "TIMING_BREAKDOWN (UNHIDE): TRANSFER=" + transferDurationMs + "ms (" + transferMethod + "), TOTAL=" + totalTimeMs + "ms");
+
+                    if (activeTransferKey != null) {
+                        activeTransferKeys.remove(activeTransferKey);
+                    }
+
+                    JSObject res = new JSObject();
+                    res.put("success", true);
+                    res.put("restoredPath", targetFile.getAbsolutePath());
+                    res.put("restoredUri", mediaStoreRestoredUri != null ? mediaStoreRestoredUri.toString() : Uri.fromFile(targetFile).toString());
+                    call.resolve(res);
+                    return;
+                }
 
                 long mediaStoreStart = System.currentTimeMillis();
                 Log.i(TAG, "MEDIASTORE_START: " + mediaStoreStart);
@@ -1238,10 +1399,14 @@ public class VideoVaultPlugin extends Plugin {
                 frame = retriever.getFrameAtTime();
             }
             if (frame != null) {
+                Bitmap thumb = scaleVaultBitmap(frame, 480);
                 File thumbFile = new File(getVaultThumbsDir(), vaultId + ".jpg");
                 try (FileOutputStream fos = new FileOutputStream(thumbFile)) {
-                    frame.compress(Bitmap.CompressFormat.JPEG, 80, fos);
+                    thumb.compress(Bitmap.CompressFormat.JPEG, 80, fos);
                     fos.flush();
+                }
+                if (thumb != frame) {
+                    thumb.recycle();
                 }
                 frame.recycle();
                 return thumbFile.getAbsolutePath();
@@ -1251,5 +1416,15 @@ public class VideoVaultPlugin extends Plugin {
             try { retriever.release(); } catch (Exception ignored) {}
         }
         return null;
+    }
+
+    private Bitmap scaleVaultBitmap(Bitmap src, int maxDim) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        if (w <= maxDim && h <= maxDim) return src;
+        float ratio = Math.min((float) maxDim / w, (float) maxDim / h);
+        int nw = Math.max(1, Math.round(w * ratio));
+        int nh = Math.max(1, Math.round(h * ratio));
+        return Bitmap.createScaledBitmap(src, nw, nh, true);
     }
 }

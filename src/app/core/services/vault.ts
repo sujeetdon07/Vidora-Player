@@ -417,7 +417,7 @@ export class VaultService {
   }
 
   // =========================================================
-  // STORAGE ACCESS (ALL FILES ACCESS FOR CLEAN REMOVAL)
+  // STORAGE ACCESS (COMPATIBILITY STUBS)
   // =========================================================
 
   async checkStorageAccess(): Promise<boolean> {
@@ -512,19 +512,6 @@ export class VaultService {
     try {
       if (Capacitor.isNativePlatform()) {
         try {
-          const hasAccess = await this.checkStorageAccess();
-          if (!hasAccess) {
-            const proceed = confirm(
-              'All Files Access (Manage Storage) permission is required to safely hide videos and delete them from public storage.\n\nOpen Settings to allow permission?'
-            );
-            if (proceed) {
-              await this.requestStorageAccess();
-            }
-            return {
-              success: false,
-              error: 'All Files Access permission is required to remove the video from public storage.',
-            };
-          }
 
           const res = await VideoVault.hideVideo({
             id: rawId,

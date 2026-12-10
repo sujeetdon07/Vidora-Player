@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { Library } from './library';
 import { provideRouter } from '@angular/router';
 
@@ -60,5 +61,17 @@ describe('Library Component', () => {
 
   it('should format size correctly', () => {
     expect(component.formatSize(1024 * 1024 * 50)).toContain('MB');
+  });
+
+  it('should render limited access banner when GRANTED_PARTIAL and delegate manageVideoAccess', async () => {
+    (component as any).libraryService.videoPermissionState.set('GRANTED_PARTIAL');
+    fixture.detectChanges();
+    const banner = fixture.nativeElement.querySelector('.lib-perm-banner');
+    expect(banner).toBeTruthy();
+    expect(banner.textContent).toContain('Limited Video Access');
+
+    const manageSpy = vi.spyOn((component as any).libraryService, 'manageVideoPermission').mockResolvedValue(true);
+    await component.manageVideoAccess(false);
+    expect(manageSpy).toHaveBeenCalledWith(false);
   });
 });

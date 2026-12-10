@@ -9,9 +9,9 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
 
-        versionCode 1015
-        versionName "1.1.5"
-
+        versionCode 1023
+        versionName "1.2.3"
+        
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         aaptOptions {
@@ -47,8 +47,9 @@ android {
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 
@@ -79,6 +80,7 @@ dependencies {
 
     // Android Media3 Core, Extractors & Formats
     implementation "androidx.media3:media3-exoplayer:1.8.0"
+    implementation "androidx.media3:media3-session:1.8.0"
     implementation "androidx.media3:media3-ui:1.8.0"
     implementation "androidx.media3:media3-extractor:1.8.0"
     implementation "androidx.media3:media3-container:1.8.0"
@@ -87,6 +89,9 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer-dash:1.8.0"
     implementation "androidx.media3:media3-exoplayer-rtsp:1.8.0"
     implementation "io.github.anilbeesetti:nextlib-media3ext:1.8.0-0.9.0"
+
+    // Storage Access Framework & DocumentFile
+    implementation "androidx.documentfile:documentfile:1.0.1"
 
     // Capacitor & Biometrics
     implementation "androidx.activity:activity:$androidxActivityVersion"   // EdgeToEdge.enable() requires 1.7.0+

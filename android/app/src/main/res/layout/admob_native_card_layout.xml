@@ -26,14 +26,14 @@
                 android:layout_gravity="center"
                 android:background="#000000" />
 
-            <!-- Yellow "Ad" Badge in top-right corner -->
+            <!-- Yellow "Ad" Badge in top-left corner (leaves top-right clear for AdChoices) -->
             <TextView
                 android:id="@+id/ad_badge_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="top|end"
+                android:layout_gravity="top|start"
                 android:layout_marginTop="8dp"
-                android:layout_marginEnd="8dp"
+                android:layout_marginStart="8dp"
                 android:text="Ad"
                 android:textSize="10sp"
                 android:textStyle="bold"

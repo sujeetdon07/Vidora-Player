@@ -62,6 +62,22 @@
   overflow: hidden;
 }
 
+.player-page.in-pip {
+  width: 100% !important;
+  height: 100dvh !important;
+  top: 0 !important;
+  left: 0 !important;
+  transform: none !important;
+
+  .player-overlay,
+  .lock-hud-container,
+  .player-pause-banner-overlay,
+  .vertical-gesture-hud,
+  .player-unified-hud {
+    display: none !important;
+  }
+}
+
 
 /* ========================================================= */
 /* OVERLAYS (BRIGHTNESS & NIGHT MODE)                        */
@@ -316,28 +332,82 @@
   animation: hudCardPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
 
-  // Specific compact layout for seek gesture
+  // Specific clean layout for seek gesture: transparent background, crisp white typography, no neon tint
   &.hud-card-seek {
     flex-direction: column;
-    padding: 14px 20px;
-    gap: 8px;
-    max-width: 240px;
+    padding: 0;
+    gap: 6px;
+    max-width: 320px;
     text-align: center;
+    background: transparent !important;
+    background-color: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+
+    .hud-icon-badge {
+      width: auto;
+      height: auto;
+      border-radius: 0;
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      color: #ffffff !important;
+      filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.9));
+      margin-bottom: 2px;
+
+      vidora-icon {
+        font-size: 32px;
+        color: #ffffff !important;
+      }
+
+      svg {
+        width: 32px;
+        height: 32px;
+        fill: #ffffff !important;
+      }
+    }
 
     .hud-content-col {
       align-items: center;
       text-align: center;
+      gap: 3px;
     }
 
-    .hud-icon-badge {
-      width: 38px;
-      height: 38px;
-      border-radius: 50%;
+    .hud-text-stack {
+      align-items: center;
+      gap: 2px;
+    }
 
-      svg {
-        width: 22px;
-        height: 22px;
-      }
+    .hud-primary-label {
+      display: none;
+    }
+
+    .hud-value-label {
+      font-size: 32px;
+      font-weight: 800;
+      color: #ffffff !important;
+      line-height: 1.15;
+      letter-spacing: -0.5px;
+      font-variant-numeric: tabular-nums;
+      text-shadow: 
+        0 2px 10px rgba(0, 0, 0, 0.95),
+        0 4px 25px rgba(0, 0, 0, 0.85) !important;
+    }
+
+    .hud-subtext {
+      font-size: 17px;
+      font-weight: 600;
+      color: #ffffff !important;
+      line-height: 1.25;
+      letter-spacing: 0.3px;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+      text-shadow: 
+        0 2px 8px rgba(0, 0, 0, 0.95),
+        0 4px 18px rgba(0, 0, 0, 0.85) !important;
     }
   }
 }
@@ -494,12 +564,12 @@
 
   &.left {
     left: 0;
-    background: radial-gradient(circle at 30% 50%, rgba(56, 189, 248, 0.25) 0%, transparent 70%);
+    background: radial-gradient(circle at 30% 50%, rgba(255, 255, 255, 0.16) 0%, transparent 70%);
   }
 
   &.right {
     right: 0;
-    background: radial-gradient(circle at 70% 50%, rgba(56, 189, 248, 0.25) 0%, transparent 70%);
+    background: radial-gradient(circle at 70% 50%, rgba(255, 255, 255, 0.16) 0%, transparent 70%);
   }
 
   .ripple-content {
@@ -951,15 +1021,15 @@
 .tools-strip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
   max-width: 100%;
-  padding: 3px 6px;
-  background: rgba(10, 16, 30, 0.65);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  padding: 3px 4px;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
@@ -975,10 +1045,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
-  min-width: 40px;
-  padding: 3px 4px;
-  border-radius: 6px;
+  gap: 2px;
+  min-width: 44px;
+  padding: 4px 5px;
+  border-radius: 8px;
   color: #ffffff;
   background: transparent;
   border: none;
@@ -989,22 +1059,23 @@
 
   &:active {
     transform: scale(0.92);
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.12);
   }
 
   .tool-icon {
-    width: 20px;
-    height: 20px;
+    width: 25px;
+    height: 25px;
     display: flex;
     align-items: center;
     justify-content: center;
     color: #ffffff;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
 
     vidora-icon {
-      font-size: 17px;
-      width: 17px;
-      height: 17px;
-      line-height: 17px;
+      font-size: 21px;
+      width: 21px;
+      height: 21px;
+      line-height: 21px;
       text-align: center;
       color: #ffffff;
       display: block;
@@ -1012,8 +1083,8 @@
     }
 
     svg {
-      width: 15px;
-      height: 15px;
+      width: 19px;
+      height: 19px;
       fill: #ffffff;
       transition: fill 0.15s ease;
     }
@@ -1032,85 +1103,87 @@
   }
 
   .tool-label {
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 500;
-    color: #f1f5f9;
+    color: #f8fafc;
     white-space: nowrap;
     line-height: 1.1;
     text-align: center;
     letter-spacing: 0.1px;
     display: block;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
   }
 
   @media (max-width: 360px) {
-    min-width: 34px;
-    padding: 2px 3px;
+    min-width: 38px;
+    padding: 3px 3px;
     gap: 1px;
 
     .tool-icon {
-      width: 17px;
-      height: 17px;
+      width: 22px;
+      height: 22px;
 
       vidora-icon {
-        font-size: 15px;
-        width: 15px;
-        height: 15px;
-        line-height: 15px;
+        font-size: 19px;
+        width: 19px;
+        height: 19px;
+        line-height: 19px;
       }
 
       svg {
-        width: 13px;
-        height: 13px;
+        width: 17px;
+        height: 17px;
       }
     }
 
     .tool-label {
-      font-size: 8px;
+      font-size: 9px;
     }
   }
 
   @media (orientation: landscape), (min-width: 768px) {
-    min-width: 44px;
-    padding: 3px 5px;
+    min-width: 48px;
+    padding: 4px 6px;
     gap: 2px;
 
     .tool-icon {
-      width: 20px;
-      height: 20px;
+      width: 26px;
+      height: 26px;
 
       vidora-icon {
-        font-size: 18px;
-        width: 18px;
-        height: 18px;
-        line-height: 18px;
+        font-size: 22px;
+        width: 22px;
+        height: 22px;
+        line-height: 22px;
       }
 
       svg {
-        width: 16px;
-        height: 16px;
+        width: 20px;
+        height: 20px;
       }
     }
 
     .tool-label {
-      font-size: 9.5px;
+      font-size: 10.5px;
     }
   }
 }
 
 .chevron-toggle-btn {
   flex: 0 0 auto;
-  width: 24px;
+  width: 26px;
   height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  border: none;
   border-radius: 6px;
   color: #ffffff;
   margin-left: 2px;
   padding: 0;
   cursor: pointer;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.85));
   transition: all 0.15s ease;
 
   vidora-icon {
@@ -5993,4 +6066,522 @@
     opacity: 1;
     transform: scale(1) translateY(0);
   }
+}
+
+/* ================================================================ */
+/* FIRST-TIME GESTURE TUTORIAL OVERLAY                              */
+/* ================================================================ */
+
+/* ── Overlay shell ─────────────────────────────────────────────── */
+.gesture-tutorial-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* The overlay itself does NOT have pointer-events:none because
+     it must absorb touches from the gesture surface below. */
+}
+
+.tut-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* ── Card ──────────────────────────────────────────────────────── */
+.tut-card {
+  position: relative;
+  z-index: 1;
+  width: min(340px, 88vw);
+  background: linear-gradient(160deg, #0f172a 0%, #1a1040 60%, #0f172a 100%);
+  border: 1px solid rgba(124, 58, 237, 0.4);
+  border-radius: 24px;
+  padding: 28px 24px 20px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7),
+              0 0 0 1px rgba(124, 58, 237, 0.15) inset;
+  animation: tutCardIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+@keyframes tutCardIn {
+  from { opacity: 0; transform: scale(0.88) translateY(20px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* ── Skip button ───────────────────────────────────────────────── */
+.tut-skip-btn {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: none;
+  transition: color 0.15s, background 0.15s;
+  min-height: 36px;
+  min-width: 44px;
+
+  &:hover, &:focus-visible {
+    color: rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  &:active { transform: scale(0.92); }
+}
+
+/* ── Progress dots ─────────────────────────────────────────────── */
+.tut-dots {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin-bottom: 20px;
+}
+
+.tut-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  transition: background 0.25s, transform 0.25s;
+
+  &.active {
+    background: #7c3aed;
+    transform: scale(1.35);
+    box-shadow: 0 0 8px rgba(124, 58, 237, 0.8);
+  }
+}
+
+/* ── Step container ────────────────────────────────────────────── */
+.tut-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: tutStepIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tutStepIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Animation area ────────────────────────────────────────────── */
+.tut-anim-area {
+  height: 140px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.tut-anim {
+  position: relative;
+  width: 160px;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── Generic finger body ───────────────────────────────────────── */
+.tut-finger-body {
+  width: 28px;
+  height: 40px;
+  border-radius: 14px 14px 10px 10px;
+  background: linear-gradient(160deg, #c4b5fd 0%, #7c3aed 100%);
+  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.5),
+              0 1px 0 rgba(255,255,255,0.3) inset;
+}
+
+/* ─── SEEK animation ──────────────────────────────────────────── */
+.seek-anim {
+  gap: 0;
+}
+
+.seek-finger {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: seekMove 2s ease-in-out infinite;
+}
+
+@keyframes seekMove {
+  0%   { transform: translateX(-36px); }
+  40%  { transform: translateX(36px);  }
+  50%  { transform: translateX(36px);  }
+  90%  { transform: translateX(-36px); }
+  100% { transform: translateX(-36px); }
+}
+
+.tut-seek-trail {
+  position: absolute;
+  top: 50%;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(124,58,237,0.6));
+  opacity: 0;
+}
+
+.left-trail {
+  right: calc(100% + 2px);
+  width: 32px;
+  animation: trailFadeL 2s ease-in-out infinite;
+}
+
+.right-trail {
+  left: calc(100% + 2px);
+  width: 32px;
+  transform: scaleX(-1);
+  animation: trailFadeR 2s ease-in-out infinite;
+}
+
+@keyframes trailFadeL {
+  0%, 100% { opacity: 0; }
+  10%       { opacity: 0; }
+  30%       { opacity: 0.7; }
+  45%       { opacity: 0; }
+}
+@keyframes trailFadeR {
+  50%       { opacity: 0; }
+  70%       { opacity: 0.7; }
+  88%       { opacity: 0; }
+}
+
+.tut-arrow {
+  position: absolute;
+  font-size: 18px;
+  color: rgba(124, 58, 237, 0.7);
+  animation: arrowPulse 2s ease-in-out infinite;
+
+  &.left-arrow  { left: 6px;  }
+  &.right-arrow { right: 6px; }
+}
+
+@keyframes arrowPulse {
+  0%, 100% { opacity: 0.35; }
+  50%      { opacity: 1;    }
+}
+
+/* ─── BRIGHTNESS / VOLUME half-screen anim ──────────────────────── */
+.tut-screen-half {
+  width: 110px;
+  height: 110px;
+  border-radius: 14px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+
+  &.left-zone {
+    background: linear-gradient(135deg, rgba(251,191,36,0.12) 0%, rgba(124,58,237,0.18) 100%);
+    border: 1px solid rgba(251,191,36,0.25);
+  }
+
+  &.right-zone {
+    background: linear-gradient(135deg, rgba(56,189,248,0.12) 0%, rgba(124,58,237,0.18) 100%);
+    border: 1px solid rgba(56,189,248,0.25);
+  }
+}
+
+.tut-zone-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  color: rgba(255,255,255,0.4);
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.vert-finger {
+  animation: vertMove 2s ease-in-out infinite;
+}
+
+@keyframes vertMove {
+  0%   { transform: translateY(22px); }
+  45%  { transform: translateY(-22px); }
+  50%  { transform: translateY(-22px); }
+  95%  { transform: translateY(22px);  }
+  100% { transform: translateY(22px);  }
+}
+
+.tut-vert-arrows {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tut-vert-arrow {
+  font-size: 11px;
+  color: rgba(255,255,255,0.4);
+  animation: vertArrowPulse 2s ease-in-out infinite;
+
+  &.up   { animation-delay: 0s;    }
+  &.down { animation-delay: 0.25s; }
+}
+
+@keyframes vertArrowPulse {
+  0%, 100% { opacity: 0.2; }
+  50%      { opacity: 1;   }
+}
+
+.tut-brightness-icon,
+.tut-volume-icon {
+  font-size: 20px;
+  position: absolute;
+  bottom: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  animation: iconBounce 2s ease-in-out infinite;
+}
+
+@keyframes iconBounce {
+  0%, 100% { opacity: 0.6; transform: translateX(-50%) scale(0.9); }
+  50%      { opacity: 1;   transform: translateX(-50%) scale(1.1); }
+}
+
+/* ─── PINCH ZOOM animation ─────────────────────────────────────── */
+.tut-pinch-pair {
+  position: relative;
+  width: 100px;
+  height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tut-pinch-finger {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  &.f1 {
+    animation: pinchF1 2.4s ease-in-out infinite;
+  }
+  &.f2 {
+    animation: pinchF2 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes pinchF1 {
+  0%   { transform: translate(-10px, -10px) rotate(-40deg); }
+  40%  { transform: translate(-30px, -30px) rotate(-40deg); }
+  60%  { transform: translate(-30px, -30px) rotate(-40deg); }
+  90%  { transform: translate(-10px, -10px) rotate(-40deg); }
+  100% { transform: translate(-10px, -10px) rotate(-40deg); }
+}
+
+@keyframes pinchF2 {
+  0%   { transform: translate(10px, 10px) rotate(140deg); }
+  40%  { transform: translate(30px, 30px) rotate(140deg); }
+  60%  { transform: translate(30px, 30px) rotate(140deg); }
+  90%  { transform: translate(10px, 10px) rotate(140deg); }
+  100% { transform: translate(10px, 10px) rotate(140deg); }
+}
+
+/* ─── DOUBLE-TAP animation ─────────────────────────────────────── */
+.tap-finger {
+  position: absolute;
+  z-index: 2;
+  animation: tapMove 2.2s ease-in-out infinite;
+}
+
+@keyframes tapMove {
+  0%   { transform: translateY(0); }
+  15%  { transform: translateY(8px); }
+  25%  { transform: translateY(0); }
+  40%  { transform: translateY(8px); }
+  50%  { transform: translateY(0); }
+  100% { transform: translateY(0); }
+}
+
+.tut-ripple {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid rgba(124, 58, 237, 0.7);
+  opacity: 0;
+
+  &.tap-ripple {
+    width: 50px;
+    height: 50px;
+  }
+
+  &.r1 { animation: rippleOut 2.2s ease-out infinite; }
+  &.r2 { animation: rippleOut 2.2s ease-out 0.18s infinite; }
+}
+
+@keyframes rippleOut {
+  0%   { transform: scale(0.3); opacity: 0.7; }
+  60%  { transform: scale(1.5); opacity: 0;   }
+  100% { transform: scale(1.5); opacity: 0;   }
+}
+
+/* ─── LONG PRESS animation ─────────────────────────────────────── */
+.press-finger {
+  position: absolute;
+  z-index: 2;
+  animation: pressDown 2.4s ease-in-out infinite;
+}
+
+@keyframes pressDown {
+  0%   { transform: scale(1);    }
+  20%  { transform: scale(0.88); }
+  70%  { transform: scale(0.88); }
+  85%  { transform: scale(1);    }
+  100% { transform: scale(1);    }
+}
+
+.tut-hold-ring {
+  position: absolute;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 2.5px solid transparent;
+  border-top-color: #7c3aed;
+  border-right-color: #7c3aed;
+  opacity: 0;
+  animation: holdRing 2.4s ease-in-out infinite;
+}
+
+@keyframes holdRing {
+  0%   { opacity: 0; transform: rotate(0deg)   scale(0.6); }
+  18%  { opacity: 1; transform: rotate(0deg)   scale(1);   }
+  70%  { opacity: 1; transform: rotate(360deg) scale(1);   }
+  85%  { opacity: 0; transform: rotate(400deg) scale(0.6); }
+  100% { opacity: 0; transform: rotate(400deg) scale(0.6); }
+}
+
+/* ─── FINAL / Ready screen ─────────────────────────────────────── */
+.tut-ready-badge {
+  font-size: 64px;
+  animation: readyPop 1s cubic-bezier(0.22, 1, 0.36, 1) both, readyFloat 3s ease-in-out 1s infinite;
+}
+
+@keyframes readyPop {
+  from { opacity: 0; transform: scale(0.4); }
+  to   { opacity: 1; transform: scale(1);   }
+}
+
+@keyframes readyFloat {
+  0%, 100% { transform: translateY(0);   }
+  50%      { transform: translateY(-8px); }
+}
+
+/* ── Text ──────────────────────────────────────────────────────── */
+.tut-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: #ffffff;
+  text-align: center;
+  margin: 0 0 8px;
+  letter-spacing: -0.3px;
+  line-height: 1.25;
+}
+
+.tut-desc {
+  font-size: 14px;
+  line-height: 1.55;
+  color: rgba(255,255,255,0.7);
+  text-align: center;
+  margin: 0 0 20px;
+
+  strong {
+    color: #c4b5fd;
+    font-weight: 600;
+  }
+}
+
+/* ── Navigation row ────────────────────────────────────────────── */
+.tut-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.tut-btn-spacer {
+  flex: 1;
+}
+
+.tut-btn {
+  min-height: 44px;
+  min-width: 88px;
+  border-radius: 12px;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  transition: transform 0.12s ease, opacity 0.12s ease, filter 0.15s ease;
+  padding: 10px 22px;
+
+  &:active { transform: scale(0.93); }
+}
+
+.tut-btn-back {
+  background: rgba(255,255,255,0.07);
+  color: rgba(255,255,255,0.75);
+  border: 1px solid rgba(255,255,255,0.1);
+  flex: 1;
+
+  &:hover { background: rgba(255,255,255,0.12); color: #fff; }
+}
+
+.tut-btn-next {
+  background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 18px rgba(124,58,237,0.45);
+  flex: 1.4;
+
+  &:hover  { filter: brightness(1.1); }
+  &:active { filter: brightness(0.95); }
+}
+
+.tut-btn-finish {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 18px rgba(5,150,105,0.45);
+  flex: 1.4;
+
+  &:hover  { filter: brightness(1.1); }
+  &:active { filter: brightness(0.95); }
+}
+
+/* ── Landscape layout adjustments ─────────────────────────────── */
+.player-page.landscape-presentation .tut-card {
+  width: min(300px, 52vw);
+  padding: 20px 18px 16px;
+}
+
+.player-page.landscape-presentation .tut-anim-area {
+  height: 100px;
+}
+
+.player-page.landscape-presentation .tut-title {
+  font-size: 17px;
+}
+
+.player-page.landscape-presentation .tut-desc {
+  font-size: 12.5px;
+  margin-bottom: 14px;
 }

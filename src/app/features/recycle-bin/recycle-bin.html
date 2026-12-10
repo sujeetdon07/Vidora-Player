@@ -4,7 +4,7 @@
   <div class="recycle-overlay-backdrop" (click)="goBack()"></div>
 
   <!-- Main Floating Card Window -->
-  <div class="recycle-modal-card" [class.is-empty]="trashedCount() === 0">
+  <div class="recycle-modal-card" [class.is-empty]="totalCount() === 0">
     
     <!-- Top Header -->
     <header class="recycle-header">
@@ -23,8 +23,8 @@
       </button>
     </header>
 
-    <!-- Tab Switcher: Videos | Folders -->
-    @if (trashedCount() > 0) {
+    <!-- Tab Switcher: Videos | Music | Folders -->
+    @if (totalCount() > 0) {
       <div class="recycle-tabs-nav">
         <button
           type="button"
@@ -34,6 +34,15 @@
         >
           <vidora-icon name="video_library" class="tab-icon"></vidora-icon>
           <span>{{ t('common.videos', 'Videos') }} ({{ trashedCount() }})</span>
+        </button>
+        <button
+          type="button"
+          class="recycle-tab-btn"
+          [class.active]="activeTab() === 'music'"
+          (click)="activeTab.set('music')"
+        >
+          <vidora-icon name="music_note" class="tab-icon"></vidora-icon>
+          <span>Music ({{ trashedAudioCount() }})</span>
         </button>
         <button
           type="button"
@@ -48,13 +57,13 @@
     }
 
     <!-- Body: Empty State -->
-    @if (trashedCount() === 0) {
+    @if (totalCount() === 0) {
       <div class="recycle-empty-body">
         <div class="sparkles-icon-wrap" aria-hidden="true">
           <vidora-icon name="delete_sweep" class="size-48"></vidora-icon>
         </div>
         <h3 class="empty-title">{{ t('recycleBin.empty', 'Recycle Bin is Empty') }}</h3>
-        <p class="empty-desc">{{ t('recycleBin.emptyDesc', 'No temporarily deleted videos.') }}</p>
+        <p class="empty-desc">No temporarily deleted videos or music tracks.</p>
 
         <div class="empty-actions">
           <button type="button" class="m3-btn-filled full-width done-action-btn" (click)="goBack()">
@@ -122,8 +131,64 @@
               </div>
             }
           </div>
+        } @else if (activeTab() === 'music') {
+          <!-- TAB 2: MUSIC LIST -->
+          <div class="trashed-items-list">
+            @for (audio of trashedAudios(); track audio.id) {
+              <div class="trashed-item-row">
+                <div class="thumbnail-wrapper">
+                  @if (audio.track.artworkSrc) {
+                    <img [src]="audio.track.artworkSrc" alt="" class="video-thumb-img" loading="lazy" />
+                  } @else {
+                    <div class="thumb-placeholder-box">
+                      <vidora-icon name="music_note"></vidora-icon>
+                    </div>
+                  }
+                  <span class="days-left-badge" [class.urgent]="getDaysRemaining(audio) <= 3">
+                    {{ getDaysRemaining(audio) }}{{ t('recycleBin.daysLeft', 'd left') }}
+                  </span>
+                </div>
+
+                <div class="item-content-col">
+                  <h4 class="item-title" [title]="audio.track.title">{{ audio.track.title }}</h4>
+
+                  <div class="item-meta-pills">
+                    <span class="meta-pill size-pill">{{ formatSize(audio.track.size) }}</span>
+                    <span class="meta-pill duration-pill">{{ formatDuration(audio.track.duration) }}</span>
+                    <span class="meta-pill res-pill">{{ audio.track.artist }}</span>
+                  </div>
+
+                  <div class="item-actions-row">
+                    <button
+                      type="button"
+                      class="action-pill-btn recover-pill-btn"
+                      (click)="restoreAudio(audio)"
+                      title="Recover Audio"
+                    >
+                      <vidora-icon name="restore_from_trash" class="action-svg"></vidora-icon>
+                      <span>{{ t('recycleBin.recover', 'Recover') }}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      class="action-pill-btn delete-pill-btn"
+                      (click)="openPermanentDeleteAudioModal(audio)"
+                      title="Delete Permanently"
+                    >
+                      <vidora-icon name="delete_forever" class="action-svg"></vidora-icon>
+                      <span>{{ t('common.delete', 'Delete') }}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            } @empty {
+              <div class="recycle-empty-body">
+                <p class="empty-desc">No deleted music tracks.</p>
+              </div>
+            }
+          </div>
         } @else {
-          <!-- TAB 2: FOLDERS LIST -->
+          <!-- TAB 3: FOLDERS LIST -->
           <div class="trashed-folders-list">
             @for (folder of trashedFolders(); track folder.name) {
               <div class="trashed-folder-row">
@@ -261,6 +326,31 @@
   }
 
   <!-- ===================================================== -->
+  <!-- PERMANENT AUDIO DELETE CONFIRMATION MODAL             -->
+  <!-- ===================================================== -->
+  @if (activePermanentDeleteAudio(); as audio) {
+    <div class="confirm-modal-overlay m3-dialog-scrim" (click)="closePermanentDeleteAudioModal()">
+      <div class="confirm-dialog-card m3-dialog-surface" (click)="$event.stopPropagation()">
+        <div class="warning-icon-wrap" aria-hidden="true">
+          <vidora-icon name="warning" class="warning-svg"></vidora-icon>
+        </div>
+        <h3 class="confirm-title dialog-headline">{{ t('recycleBin.permDeleteTitle', 'Permanently Delete?') }}</h3>
+        <p class="confirm-message dialog-body-text">
+          "<strong>{{ audio.track.title }}</strong>" will be erased from your device storage immediately. This action cannot be undone.
+        </p>
+        <div class="confirm-actions-row dialog-actions">
+          <button type="button" class="m3-btn-outlined cancel-modal-btn" (click)="closePermanentDeleteAudioModal()">
+            {{ t('common.cancel', 'Cancel') }}
+          </button>
+          <button type="button" class="m3-btn-filled delete-modal-btn" (click)="confirmPermanentDeleteAudio()">
+            {{ t('common.delete', 'Delete') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ===================================================== -->
   <!-- EMPTY ALL CONFIRMATION MODAL                          -->
   <!-- ===================================================== -->
   @if (showEmptyBinModal()) {
@@ -277,7 +367,7 @@
 
         <!-- Body Message -->
         <p class="confirm-message dialog-body-text">
-          All <strong>{{ trashedCount() }}</strong> items will be erased from your device storage immediately. This action cannot be undone.
+          All <strong>{{ totalCount() }}</strong> items will be erased from your device storage immediately. This action cannot be undone.
         </p>
 
         <!-- Equal Width Action Buttons -->

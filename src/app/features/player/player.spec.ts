@@ -61,5 +61,23 @@ describe('Player Component', () => {
     component.toggleNightMode();
     expect(component.isNightMode()).toBe(true);
   });
+
+  it('should initialize rotation lock as unlocked and toggle correctly', async () => {
+    expect(component.isRotationLocked()).toBe(false);
+    await component.toggleRotationLock();
+    expect(component.isRotationLocked()).toBe(true);
+    await component.toggleRotationLock();
+    expect(component.isRotationLocked()).toBe(false);
+  });
+
+  it('should suppress pause ad banner while in Picture-in-Picture mode', () => {
+    component.isPlaying.set(false);
+    component.isPausedByUser.set(true);
+    component.playerService.pictureInPicture.set(false);
+    expect(component.shouldShowPauseAd()).toBe(true);
+
+    component.playerService.pictureInPicture.set(true);
+    expect(component.shouldShowPauseAd()).toBe(false);
+  });
 });
 

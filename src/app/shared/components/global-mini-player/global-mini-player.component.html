@@ -1,0 +1,54 @@
+@if (isVisible() && musicService.currentTrack(); as activeTrack) {
+  <div
+    class="global-mini-player"
+    [class.theme-light]="isLight()"
+    [class.theme-dark]="!isLight()"
+    [class.above-bottom-nav]="hasBottomNav()"
+    [class.is-playing]="musicService.isPlaying()"
+    (click)="openNowPlaying()"
+    role="region"
+    aria-label="Now playing mini player"
+  >
+    <div class="gmp-progress-track" aria-hidden="true">
+      <div class="gmp-progress-fill" [style.width.%]="musicService.progressPercent()"></div>
+    </div>
+
+    <div class="gmp-art">
+      @if (musicService.getTrackArtwork(activeTrack); as miniArt) {
+        <img [src]="miniArt" alt="" />
+      } @else {
+        <div class="gmp-art-fallback">
+          <vidora-icon name="music_note" [size]="20"></vidora-icon>
+        </div>
+      }
+      @if (musicService.isPlaying()) {
+        <span class="gmp-live-dot" aria-hidden="true"></span>
+      }
+    </div>
+
+    <div class="gmp-meta">
+      <h4 class="gmp-title">{{ activeTrack.title }}</h4>
+      <p class="gmp-artist">{{ activeTrack.artist }}</p>
+    </div>
+
+    <div class="gmp-controls" (click)="$event.stopPropagation()">
+      <button
+        type="button"
+        class="gmp-ctrl-btn play-btn"
+        (click)="musicService.togglePlayPause()"
+        [attr.aria-label]="musicService.isPlaying() ? 'Pause music' : 'Play music'"
+      >
+        <vidora-icon [name]="musicService.isPlaying() ? 'pause' : 'play_arrow'" [size]="21"></vidora-icon>
+      </button>
+
+      <button
+        type="button"
+        class="gmp-ctrl-btn next-btn m3-icon-btn"
+        (click)="musicService.next()"
+        aria-label="Next track"
+      >
+        <vidora-icon name="skip_next" [size]="22"></vidora-icon>
+      </button>
+    </div>
+  </div>
+}

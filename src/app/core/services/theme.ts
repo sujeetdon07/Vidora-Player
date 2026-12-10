@@ -12,7 +12,7 @@ interface SystemBarPlugin {
 
 const SystemBar = registerPlugin<SystemBarPlugin>('SystemBar');
 
-export type ThemeMode = 'adaptive' | 'light' | 'dark';
+export type ThemeMode = 'adaptive' | 'light' | 'dark' | 'amoled';
 
 export interface ClassicColor {
   id: string;
@@ -26,6 +26,17 @@ export interface ClassicColor {
 }
 
 export const CLASSIC_THEMES: ClassicColor[] = [
+  // Signature Default Balanced Soft Violet Theme
+  {
+    id: 'periwinkle-violet',
+    name: 'Periwinkle Violet',
+    category: 'Popular',
+    hex: '#7965F5',
+    rgb: '121, 101, 245',
+    gradient: 'linear-gradient(155deg, #8370F8 0%, #6550E3 100%)',
+    contrastText: '#FFFFFF',
+    description: 'Balanced soft periwinkle violet signature theme'
+  },
   // 1-6: Iconic & Vibrant
   {
     id: 'electric-blue',
@@ -399,7 +410,8 @@ export const CLASSIC_THEMES: ClassicColor[] = [
   }
 ];
 
-const THEME_STORAGE_KEY = 'vidora_app_theme_v2';
+const THEME_STORAGE_KEY = 'vidora_app_theme_v3';
+const LEGACY_THEME_STORAGE_KEY = 'vidora_app_theme_v2';
 
 interface StoredThemeData {
   mode: ThemeMode;
@@ -408,7 +420,7 @@ interface StoredThemeData {
 
 const DEFAULT_THEME_DATA: StoredThemeData = {
   mode: 'adaptive',
-  classicColorId: 'royal-amethyst'
+  classicColorId: 'periwinkle-violet'
 };
 
 @Injectable({
@@ -417,9 +429,9 @@ const DEFAULT_THEME_DATA: StoredThemeData = {
 export class ThemeService {
   readonly classicThemes = CLASSIC_THEMES;
 
-  // State Signals (defaulting to system-adaptive mode with Royal Amethyst identity)
+  // State Signals (defaulting to system-adaptive mode with Periwinkle Violet identity)
   private readonly modeSignal = signal<ThemeMode>('adaptive');
-  private readonly classicColorIdSignal = signal<string>('royal-amethyst');
+  private readonly classicColorIdSignal = signal<string>('periwinkle-violet');
   private readonly systemIsDarkSignal = signal<boolean>(true);
 
   // Read-only exports
@@ -438,10 +450,14 @@ export class ThemeService {
     if (m === 'adaptive') {
       return this.systemIsDarkSignal() ? 'dark' : 'light';
     }
+    if (m === 'amoled') {
+      return 'dark';
+    }
     return m;
   });
 
   readonly isLightMode = computed(() => this.effectiveBaseTheme() === 'light');
+  readonly isAmoledMode = computed(() => this.modeSignal() === 'amoled');
   readonly isLight = this.isLightMode;
 
   constructor() {
@@ -466,14 +482,15 @@ export class ThemeService {
             document.documentElement.style.setProperty('--sat', statusPx);
           }
         });
-      } catch {}
+      } catch { }
     }
 
-    // Re-apply whenever effective theme or active classic color changes
+    // Re-apply whenever effective theme, AMOLED flag, or active classic color changes
     effect(() => {
       const isLight = this.isLightMode();
+      const isAmoled = this.isAmoledMode();
       const color = this.activeClassicColor();
-      this.applyThemeToDOM(isLight, color);
+      this.applyThemeToDOM(isLight, color, isAmoled);
     });
   }
 
@@ -505,15 +522,15 @@ export class ThemeService {
           statusBarColor: '#000000',
           isLight: false,
         });
-      } catch {}
+      } catch { }
     }
   }
 
   restoreThemeBars(): void {
     if (Capacitor.isNativePlatform()) {
       try {
-        this.applyThemeToDOM(this.isLightMode(), this.activeClassicColor());
-      } catch {}
+        this.applyThemeToDOM(this.isLightMode(), this.activeClassicColor(), this.isAmoledMode());
+      } catch { }
     }
   }
 
@@ -536,7 +553,7 @@ export class ThemeService {
     }
   }
 
-  private applyThemeToDOM(isLight: boolean, color: ClassicColor): void {
+  private applyThemeToDOM(isLight: boolean, color: ClassicColor, isAmoled = false): void {
     if (typeof document === 'undefined') return;
 
     const root = document.documentElement;
@@ -545,14 +562,21 @@ export class ThemeService {
     // 1. Classes for mode
     if (isLight) {
       root.classList.add('theme-light');
-      root.classList.remove('theme-dark');
+      root.classList.remove('theme-dark', 'theme-amoled');
       body.classList.add('theme-light');
-      body.classList.remove('theme-dark');
+      body.classList.remove('theme-dark', 'theme-amoled');
     } else {
       root.classList.remove('theme-light');
       root.classList.add('theme-dark');
       body.classList.remove('theme-light');
       body.classList.add('theme-dark');
+      if (isAmoled) {
+        root.classList.add('theme-amoled');
+        body.classList.add('theme-amoled');
+      } else {
+        root.classList.remove('theme-amoled');
+        body.classList.remove('theme-amoled');
+      }
     }
 
     // 2. CSS Custom Properties & Material 3 Semantic Color System
@@ -571,83 +595,83 @@ export class ThemeService {
     root.style.setProperty('--md-sys-color-on-primary', color.contrastText);
 
     if (isLight) {
-      root.style.setProperty('--md-sys-color-primary-container', `rgba(${color.rgb}, 0.12)`);
-      root.style.setProperty('--md-sys-color-on-primary-container', color.hex);
-      root.style.setProperty('--md-sys-color-surface', '#f8f9fe');
-      root.style.setProperty('--md-sys-color-on-surface', '#0f172a');
-      root.style.setProperty('--md-sys-color-surface-variant', '#e2e8f0');
-      root.style.setProperty('--md-sys-color-on-surface-variant', '#475569');
+      root.style.setProperty('--md-sys-color-primary-container', `rgba(${color.rgb}, 0.14)`);
+      root.style.setProperty('--md-sys-color-on-primary-container', color.contrastText === '#000000' ? '#1e2438' : color.hex);
+      root.style.setProperty('--md-sys-color-surface', '#eef2fb');
+      root.style.setProperty('--md-sys-color-on-surface', '#1e2438');
+      root.style.setProperty('--md-sys-color-surface-variant', '#e2e8f6');
+      root.style.setProperty('--md-sys-color-on-surface-variant', '#525c7a');
       root.style.setProperty('--md-sys-color-surface-container-lowest', '#ffffff');
-      root.style.setProperty('--md-sys-color-surface-container-low', '#f8fafc');
-      root.style.setProperty('--md-sys-color-surface-container', '#f1f5f9');
-      root.style.setProperty('--md-sys-color-surface-container-high', '#e2e8f0');
-      root.style.setProperty('--md-sys-color-surface-container-highest', '#cbd5e1');
-      root.style.setProperty('--md-sys-color-outline', '#94a3b8');
-      root.style.setProperty('--md-sys-color-outline-variant', '#cbd5e1');
+      root.style.setProperty('--md-sys-color-surface-container-low', '#f7f9ff');
+      root.style.setProperty('--md-sys-color-surface-container', '#ffffff');
+      root.style.setProperty('--md-sys-color-surface-container-high', '#ffffff');
+      root.style.setProperty('--md-sys-color-surface-container-highest', '#dce3f5');
+      root.style.setProperty('--md-sys-color-outline', '#8b95b5');
+      root.style.setProperty('--md-sys-color-outline-variant', 'rgba(121, 101, 245, 0.16)');
       root.style.setProperty('--md-sys-color-error', '#ba1a1a');
       root.style.setProperty('--md-sys-color-on-error', '#ffffff');
       root.style.setProperty('--md-sys-color-error-container', '#ffdad6');
       root.style.setProperty('--md-sys-color-on-error-container', '#410002');
 
-      root.style.setProperty('--app-background', '#f8f9fe');
+      root.style.setProperty('--app-background', '#eef2fb');
       root.style.setProperty('--app-background-secondary', '#ffffff');
       root.style.setProperty('--app-surface', '#ffffff');
-      root.style.setProperty('--app-surface-elevated', '#f1f5f9');
-      root.style.setProperty('--bg-dark', '#f8f9fe');
+      root.style.setProperty('--app-surface-elevated', '#f4f7ff');
+      root.style.setProperty('--bg-dark', '#eef2fb');
       root.style.setProperty('--bg-surface', '#ffffff');
-      root.style.setProperty('--bg-surface-elevated', '#f1f5f9');
-      root.style.setProperty('--border-color', 'rgba(0, 0, 0, 0.08)');
-      root.style.setProperty('--divider-color', 'rgba(0, 0, 0, 0.06)');
-      root.style.setProperty('--text-primary', '#0f172a');
-      root.style.setProperty('--text-secondary', '#64748b');
-      root.style.setProperty('--text-tertiary', '#94a3b8');
-      root.style.setProperty('--text-muted', '#94a3b8');
-      root.style.setProperty('--icon-primary', '#0f172a');
-      root.style.setProperty('--icon-secondary', '#64748b');
-      root.style.setProperty('--icon-muted', '#94a3b8');
-      root.style.setProperty('--input-background', '#f1f5f9');
-      root.style.setProperty('--input-text', '#0f172a');
-      root.style.setProperty('--input-placeholder', '#94a3b8');
-      root.style.setProperty('--card-shadow', '0 4px 20px rgba(0, 0, 0, 0.06)');
+      root.style.setProperty('--bg-surface-elevated', '#f4f7ff');
+      root.style.setProperty('--border-color', 'rgba(121, 101, 245, 0.12)');
+      root.style.setProperty('--divider-color', 'rgba(30, 36, 56, 0.08)');
+      root.style.setProperty('--text-primary', '#1e2438');
+      root.style.setProperty('--text-secondary', '#525c7a');
+      root.style.setProperty('--text-tertiary', '#6b7594');
+      root.style.setProperty('--text-muted', '#6b7594');
+      root.style.setProperty('--icon-primary', '#1e2438');
+      root.style.setProperty('--icon-secondary', '#525c7a');
+      root.style.setProperty('--icon-muted', '#6b7594');
+      root.style.setProperty('--input-background', '#f1f4fc');
+      root.style.setProperty('--input-text', '#1e2438');
+      root.style.setProperty('--input-placeholder', '#6b7594');
+      root.style.setProperty('--card-shadow', '0 8px 22px rgba(95, 72, 219, 0.08)');
     } else {
       root.style.setProperty('--md-sys-color-primary-container', `rgba(${color.rgb}, 0.24)`);
-      root.style.setProperty('--md-sys-color-on-primary-container', '#f1f5f9');
-      root.style.setProperty('--md-sys-color-surface', '#0b0c14');
-      root.style.setProperty('--md-sys-color-on-surface', '#f9fafb');
-      root.style.setProperty('--md-sys-color-surface-variant', '#1e1e2d');
-      root.style.setProperty('--md-sys-color-on-surface-variant', '#94a3b8');
-      root.style.setProperty('--md-sys-color-surface-container-lowest', '#05060a');
-      root.style.setProperty('--md-sys-color-surface-container-low', '#0f1019');
-      root.style.setProperty('--md-sys-color-surface-container', '#151624');
-      root.style.setProperty('--md-sys-color-surface-container-high', '#1c1d2e');
-      root.style.setProperty('--md-sys-color-surface-container-highest', '#25273c');
-      root.style.setProperty('--md-sys-color-outline', '#475569');
-      root.style.setProperty('--md-sys-color-outline-variant', '#334155');
+      root.style.setProperty('--md-sys-color-on-primary-container', '#f1f5ff');
+      root.style.setProperty('--md-sys-color-surface', isAmoled ? '#000000' : '#171a2b');
+      root.style.setProperty('--md-sys-color-on-surface', '#f1f5ff');
+      root.style.setProperty('--md-sys-color-surface-variant', isAmoled ? '#12121a' : '#252a45');
+      root.style.setProperty('--md-sys-color-on-surface-variant', '#b4bdd8');
+      root.style.setProperty('--md-sys-color-surface-container-lowest', isAmoled ? '#000000' : '#121524');
+      root.style.setProperty('--md-sys-color-surface-container-low', isAmoled ? '#07070c' : '#1d2136');
+      root.style.setProperty('--md-sys-color-surface-container', isAmoled ? '#0e0e16' : '#22263f');
+      root.style.setProperty('--md-sys-color-surface-container-high', isAmoled ? '#161622' : '#282d4a');
+      root.style.setProperty('--md-sys-color-surface-container-highest', isAmoled ? '#1e1e2c' : '#313758');
+      root.style.setProperty('--md-sys-color-outline', '#5a6385');
+      root.style.setProperty('--md-sys-color-outline-variant', 'rgba(154, 139, 250, 0.16)');
       root.style.setProperty('--md-sys-color-error', '#ffb4ab');
       root.style.setProperty('--md-sys-color-on-error', '#690005');
       root.style.setProperty('--md-sys-color-error-container', '#93000a');
       root.style.setProperty('--md-sys-color-on-error-container', '#ffdad6');
 
-      root.style.setProperty('--app-background', '#0b0c14');
-      root.style.setProperty('--app-background-secondary', '#12121c');
-      root.style.setProperty('--app-surface', '#12121c');
-      root.style.setProperty('--app-surface-elevated', '#1b1b28');
-      root.style.setProperty('--bg-dark', '#0b0c14');
-      root.style.setProperty('--bg-surface', '#12121c');
-      root.style.setProperty('--bg-surface-elevated', '#1b1b28');
-      root.style.setProperty('--border-color', 'rgba(255, 255, 255, 0.08)');
-      root.style.setProperty('--divider-color', 'rgba(255, 255, 255, 0.06)');
-      root.style.setProperty('--text-primary', '#f9fafb');
-      root.style.setProperty('--text-secondary', '#9ca3af');
-      root.style.setProperty('--text-tertiary', '#6b7280');
-      root.style.setProperty('--text-muted', '#64748b');
-      root.style.setProperty('--icon-primary', '#f9fafb');
-      root.style.setProperty('--icon-secondary', '#9ca3af');
-      root.style.setProperty('--icon-muted', '#64748b');
-      root.style.setProperty('--input-background', 'rgba(255, 255, 255, 0.08)');
-      root.style.setProperty('--input-text', '#f9fafb');
-      root.style.setProperty('--input-placeholder', '#6b7280');
-      root.style.setProperty('--card-shadow', '0 4px 20px rgba(0, 0, 0, 0.35)');
+      root.style.setProperty('--app-background', isAmoled ? '#000000' : '#171a2b');
+      root.style.setProperty('--app-background-secondary', isAmoled ? '#08080e' : '#1d2136');
+      root.style.setProperty('--app-surface', isAmoled ? '#090910' : '#22263f');
+      root.style.setProperty('--app-surface-elevated', isAmoled ? '#13131e' : '#282d4a');
+      root.style.setProperty('--bg-dark', isAmoled ? '#000000' : '#171a2b');
+      root.style.setProperty('--bg-surface', isAmoled ? '#090910' : '#22263f');
+      root.style.setProperty('--bg-surface-elevated', isAmoled ? '#13131e' : '#282d4a');
+      root.style.setProperty('--border-color', 'rgba(154, 139, 250, 0.14)');
+      root.style.setProperty('--divider-color', 'rgba(255, 255, 255, 0.08)');
+      root.style.setProperty('--text-primary', '#f1f5ff');
+      root.style.setProperty('--text-secondary', '#b4bdd8');
+      root.style.setProperty('--text-tertiary', '#8c96b8');
+      root.style.setProperty('--text-muted', '#8c96b8');
+      root.style.setProperty('--icon-primary', '#f1f5ff');
+      root.style.setProperty('--icon-secondary', '#b4bdd8');
+      root.style.setProperty('--icon-muted', '#8c96b8');
+      root.style.setProperty('--input-background', 'rgba(255, 255, 255, 0.09)');
+      root.style.setProperty('--input-text', '#f1f5ff');
+      root.style.setProperty('--input-placeholder', '#8c96b8');
+      root.style.setProperty('--card-shadow', '0 6px 22px rgba(15, 18, 36, 0.32)');
     }
 
     // 3. Status Bar Theme Color Meta tag (matches chosen classic theme header color)
@@ -666,7 +690,7 @@ export class ThemeService {
     // 4. Android Native 3-Button Navigation Bar & Status Bar Sync
     try {
       if (Capacitor.isNativePlatform()) {
-        const navBarColor = isLight ? '#f8f9fe' : '#0b0c14';
+        const navBarColor = isLight ? '#eef2fb' : (isAmoled ? '#000000' : '#171a2b');
         const statusBarColor = color.hex;
         void SystemBar.setSystemBars({
           navigationBarColor: navBarColor,
@@ -698,12 +722,21 @@ export class ThemeService {
   private loadFromStorage(): void {
     try {
       if (typeof localStorage === 'undefined') return;
-      const stored = localStorage.getItem(THEME_STORAGE_KEY) || localStorage.getItem('chaupal_app_theme_v2');
+      const stored = localStorage.getItem(THEME_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored) as Partial<StoredThemeData>;
         if (parsed.mode) this.modeSignal.set(parsed.mode);
         if (parsed.classicColorId) this.classicColorIdSignal.set(parsed.classicColorId);
+        return;
       }
+      // First upgrade to v3: preserve user's Light/Dark/AMOLED mode if set, apply new Periwinkle Violet default
+      const legacy = localStorage.getItem(LEGACY_THEME_STORAGE_KEY) || localStorage.getItem('chaupal_app_theme_v2');
+      if (legacy) {
+        const parsed = JSON.parse(legacy) as Partial<StoredThemeData>;
+        if (parsed.mode) this.modeSignal.set(parsed.mode);
+      }
+      this.classicColorIdSignal.set(DEFAULT_THEME_DATA.classicColorId);
+      this.saveToStorage();
     } catch (e) {
       console.warn('ThemeService: failed to load theme from storage', e);
     }

@@ -37,6 +37,16 @@ export const routes: Routes = [
       import('./features/vault/vault').then((m) => m.Vault),
   },
   {
+    path: 'music',
+    loadComponent: () =>
+      import('./features/music/music').then((m) => m.Music),
+  },
+  {
+    path: 'status-saver',
+    loadComponent: () =>
+      import('./features/status-saver/status-saver').then((m) => m.StatusSaver),
+  },
+  {
     path: '**',
     redirectTo: '',
   },

@@ -1,6 +1,7 @@
 import {
   Injectable,
   NgZone,
+  inject,
   signal,
 } from '@angular/core';
 
@@ -11,6 +12,7 @@ import {
 
 import { Subject } from 'rxjs';
 import { MediaInfo, AudioTrackInfo, SubtitleTrackInfo, Video } from '../models/video';
+import { MusicPlayerService } from './music-player.service';
 
 export interface EqualizerBand {
   index: number;
@@ -76,6 +78,8 @@ interface Media3PlayerPlugin {
     duration?: number;
     size?: number;
     decoderMode?: string;
+    startPosition?: number;
+    autoPlay?: boolean;
   }): Promise<{ uri: string; loaded?: boolean }>;
   attachView(options: { x: number; y: number; width: number; height: number }): Promise<void>;
   updateViewBounds(options: { x: number; y: number; width: number; height: number }): Promise<void>;
@@ -129,8 +133,11 @@ interface Media3PlayerPlugin {
   setEqualizerBand(options: { band: number; level: number }): Promise<void>;
   setBassBoost(options: { strength: number }): Promise<void>;
   setOrientation(options: { orientation: string }): Promise<void>;
+  setRotationLock(options: { locked: boolean }): Promise<{ locked: boolean; orientation?: string; rotation?: number }>;
+  getOrientationStatus(): Promise<{ locked: boolean; orientation: string; rotation: number; systemAutoRotateEnabled: boolean }>;
   setVideoRotation(options: { rotation: number }): Promise<void>;
   setSystemBarsVisible(options: { visible: boolean }): Promise<void>;
+  getScreenBrightness(): Promise<{ brightness: number }>;
   setScreenBrightness(options: { brightness: number }): Promise<void>;
   resetScreenBrightness(): Promise<void>;
   getSystemMediaVolume(): Promise<{ currentVolume: number; maxVolume: number; percentage: number }>;
@@ -201,6 +208,7 @@ export class PlayerService {
   readonly volume = signal(1);
   readonly isMuted = signal(false);
   readonly isSeeking = signal(false);
+  readonly isRotationLocked = signal(false);
 
   readonly currentDecoderMode = signal<'HW' | 'HW+' | 'SW'>('HW');
   readonly mediaInfo = signal<MediaInfo | null>(null);
@@ -211,6 +219,7 @@ export class PlayerService {
   private audioSourceNode: MediaElementAudioSourceNode | null = null;
   private compressorNode: DynamicsCompressorNode | null = null;
   private boosterGainNode: GainNode | null = null;
+  private readonly musicPlayerService = inject(MusicPlayerService);
 
   constructor(private readonly zone: NgZone) {}
 
@@ -417,25 +426,35 @@ export class PlayerService {
     if (this.media3StateListener) return;
 
     this.media3StateListener = await Media3Player.addListener('state', (state) => {
+      const incomingPos = Math.max(0, state.position / 1000);
+      const shouldUpdatePos = this.isDecoderSwitching()
+        ? incomingPos >= this.decoderSwitchTargetTime - 0.75
+        : !this.isSeeking();
+      const incomingDur = Math.max(0, state.duration / 1000);
+      const shouldUpdateDur = incomingDur > 0 || !this.isDecoderSwitching();
+      const incomingVol = typeof state.volume === 'number' ? Math.max(0, Math.min(1, state.volume)) : undefined;
+
+      const changed =
+        (shouldUpdatePos && incomingPos !== this.currentTime()) ||
+        (shouldUpdateDur && incomingDur !== this.duration()) ||
+        state.isPlaying !== this.isPlaying() ||
+        (incomingVol !== undefined && incomingVol !== this.volume()) ||
+        (typeof state.loop === 'boolean' && state.loop !== this.loopEnabled()) ||
+        (typeof state.playbackRate === 'number' && state.playbackRate !== this.playbackRate());
+
+      if (!changed) return;
+
       this.zone.run(() => {
-        const incomingPos = Math.max(0, state.position / 1000);
-        if (this.isDecoderSwitching()) {
-          // Guard against spurious 0-position events while switching decoders
-          if (incomingPos >= this.decoderSwitchTargetTime - 0.75) {
-            this.currentTime.set(incomingPos);
-          }
-        } else if (!this.isSeeking()) {
+        if (shouldUpdatePos) {
           this.currentTime.set(incomingPos);
         }
-
-        const incomingDur = Math.max(0, state.duration / 1000);
-        if (incomingDur > 0 || !this.isDecoderSwitching()) {
+        if (shouldUpdateDur) {
           this.duration.set(incomingDur);
         }
         this.isPlaying.set(state.isPlaying);
 
-        if (typeof state.volume === 'number') {
-          this.volume.set(Math.max(0, Math.min(1, state.volume)));
+        if (incomingVol !== undefined) {
+          this.volume.set(incomingVol);
         }
         if (typeof state.loop === 'boolean') {
           this.loopEnabled.set(state.loop);
@@ -455,6 +474,10 @@ export class PlayerService {
     this.media3SeekCompletedListener = await Media3Player.addListener('playbackSeekCompleted', (data) => {
       this.zone.run(() => {
         if (this.activeSeekId === null || data.seekId >= this.activeSeekId) {
+          if (this.seekUnlockTimer) {
+            clearTimeout(this.seekUnlockTimer);
+            this.seekUnlockTimer = null;
+          }
           this.isSeeking.set(false);
           this.activeSeekId = null;
           if (typeof data.position === 'number') {
@@ -549,10 +572,13 @@ export class PlayerService {
         this.pictureInPicture.set(isInPip);
 
         if (wasInPip && !isInPip) {
-          // Exited PiP: schedule ONE controlled bounds synchronization
+          // Exited PiP: sync bounds right away and after transition settles
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => void this.updateNativePlayerViewBounds());
+          }
           setTimeout(() => {
             void this.updateNativePlayerViewBounds();
-          }, 150);
+          }, 220);
         }
       });
     });
@@ -614,6 +640,7 @@ export class PlayerService {
   async disconnect(): Promise<void> {
     this.stopResizeObserver();
     this.stopSoftwareCanvasLoop();
+    this.isRotationLocked.set(false);
 
     if (this.swCanvas) {
       this.swCanvas.remove();
@@ -705,23 +732,30 @@ export class PlayerService {
   // LOAD SOURCE
   // =========================================================
 
-  async loadSource(src: string, autoplay = false, videoModel?: Video): Promise<void> {
+  async loadSource(src: string, autoplay = false, videoModel?: Video, startPositionSec = 0): Promise<void> {
     if (!src) {
       console.error('PlayerService: Empty video source.');
       return;
     }
 
+    if (autoplay) {
+      void this.musicPlayerService.pauseIfPlaying();
+    }
+
     this.currentVideoModel = videoModel || null;
     this.media3Loaded = false;
     this.isPlaying.set(false);
-    this.currentTime.set(0);
-    this.duration.set(0);
+    this.currentTime.set(startPositionSec > 0 ? startPositionSec : 0);
+    this.duration.set(videoModel?.duration && videoModel.duration > 0 ? videoModel.duration / 1000 : 0);
     this.mediaInfo.set(null);
     this.currentDecoderMode.set('HW');
 
     if (this.videoEl) {
       this.videoEl.src = src;
       this.videoEl.load();
+      if (startPositionSec > 0) {
+        this.videoEl.currentTime = startPositionSec;
+      }
       this.media3Loaded = true;
       this.applyWebDecoderMode(this.currentDecoderMode());
       this.generateWebMediaInfo();
@@ -738,6 +772,8 @@ export class PlayerService {
           duration: videoModel?.duration,
           size: videoModel?.size,
           decoderMode: this.currentDecoderMode(),
+          startPosition: startPositionSec > 0 ? startPositionSec : undefined,
+          autoPlay: autoplay,
         });
         this.media3Loaded = true;
         await this.updateState();
@@ -812,14 +848,36 @@ export class PlayerService {
     }
   }
 
+  private lastSeekTarget = -1;
+  private lastSeekTime = 0;
+  private seekUnlockTimer: ReturnType<typeof setTimeout> | null = null;
+
   async seek(seconds: number, passedSeekId?: number): Promise<void> {
     if (!Number.isFinite(seconds)) return;
-    const dur = this.duration();
+    const dur =
+      this.duration() > 0
+        ? this.duration()
+        : this.currentVideoModel?.duration && this.currentVideoModel.duration > 0
+          ? this.currentVideoModel.duration / 1000
+          : 0;
     const nextTime = Math.max(0, Math.min(dur || seconds, seconds));
+
+    const now = Date.now();
+    if (Math.abs(this.lastSeekTarget - nextTime) < 0.25 && (now - this.lastSeekTime) < 250) {
+      return;
+    }
+    this.lastSeekTarget = nextTime;
+    this.lastSeekTime = now;
+
     const seekId = passedSeekId !== undefined ? passedSeekId : ++this.seekIdCounter;
 
     this.isSeeking.set(true);
     this.activeSeekId = seekId;
+
+    if (this.seekUnlockTimer) {
+      clearTimeout(this.seekUnlockTimer);
+      this.seekUnlockTimer = null;
+    }
 
     if (this.videoEl) {
       this.videoEl.currentTime = nextTime;
@@ -827,11 +885,22 @@ export class PlayerService {
       this.isSeeking.set(false);
       this.activeSeekId = null;
     } else {
+      this.seekUnlockTimer = setTimeout(() => {
+        this.seekUnlockTimer = null;
+        if (this.activeSeekId === seekId) {
+          this.isSeeking.set(false);
+          this.activeSeekId = null;
+        }
+      }, 6000);
       try {
         await Media3Player.seek({ position: nextTime, seekId });
         this.currentTime.set(nextTime);
       } catch (error) {
         console.error('PlayerService: Native Seek failed:', error);
+        if (this.seekUnlockTimer) {
+          clearTimeout(this.seekUnlockTimer);
+          this.seekUnlockTimer = null;
+        }
         this.isSeeking.set(false);
         this.activeSeekId = null;
       }
@@ -1456,10 +1525,52 @@ export class PlayerService {
     }
   }
 
-  async setOrientation(_orientation: string): Promise<void> {
-    // No-op for Android 16 / large-screen compliance:
-    // Window orientation is managed naturally by the OS and device posture.
-    return Promise.resolve();
+  async setOrientation(orientation: string): Promise<void> {
+    if (this.isWeb) return;
+    try {
+      await Media3Player.setOrientation({ orientation });
+    } catch (error) {
+      console.warn('PlayerService: Failed to set orientation:', error);
+    }
+  }
+
+  async setRotationLock(locked: boolean): Promise<boolean> {
+    this.isRotationLocked.set(locked);
+    if (this.isWeb) {
+      return locked;
+    }
+    try {
+      const res = await Media3Player.setRotationLock({ locked });
+      const finalLocked = res?.locked ?? locked;
+      this.isRotationLocked.set(finalLocked);
+      return finalLocked;
+    } catch (error) {
+      console.warn('PlayerService: Failed to set rotation lock:', error);
+      return locked;
+    }
+  }
+
+  async getOrientationStatus(): Promise<{ locked: boolean; orientation: string; systemAutoRotateEnabled: boolean }> {
+    if (this.isWeb) {
+      const isLandscape = typeof window !== 'undefined' && window.innerWidth >= window.innerHeight;
+      return {
+        locked: this.isRotationLocked(),
+        orientation: isLandscape ? 'landscape' : 'portrait',
+        systemAutoRotateEnabled: true,
+      };
+    }
+    try {
+      const status = await Media3Player.getOrientationStatus();
+      this.isRotationLocked.set(status.locked);
+      return status;
+    } catch (error) {
+      console.warn('PlayerService: Failed to get orientation status:', error);
+      return {
+        locked: this.isRotationLocked(),
+        orientation: 'portrait',
+        systemAutoRotateEnabled: true,
+      };
+    }
   }
 
   async setVideoRotation(rotation: number): Promise<void> {
@@ -1552,6 +1663,19 @@ export class PlayerService {
     } catch (error) {
       console.warn('PlayerService: Failed to set system bars visibility:', error);
     }
+  }
+
+  async getScreenBrightness(): Promise<number> {
+    if (this.isWeb) return 1.0;
+    try {
+      const res = await Media3Player.getScreenBrightness();
+      if (res && typeof res.brightness === 'number') {
+        return Math.max(0.01, Math.min(1.0, res.brightness));
+      }
+    } catch (error) {
+      console.warn('PlayerService: Failed to get screen brightness:', error);
+    }
+    return 0.5;
   }
 
   async setScreenBrightness(brightness: number): Promise<void> {

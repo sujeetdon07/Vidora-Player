@@ -12,7 +12,9 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.MergingMediaSource;
@@ -250,6 +252,7 @@ public class SmartMuxManager {
      * Creates a synchronized MergingMediaSource merging video and audio streams at decoder level.
      * Zero re-encoding, zero storage, original HDR/HEVC/4K preserved.
      */
+    @OptIn(markerClass = UnstableApi.class)
     public static MediaSource createMergingMediaSource(
         DefaultMediaSourceFactory mediaSourceFactory,
         Uri videoUri,
@@ -330,7 +333,7 @@ public class SmartMuxManager {
                     break;
                 }
                 bufferInfo.presentationTimeUs = videoExtractor.getSampleTime();
-                bufferInfo.flags = videoExtractor.getSampleFlags();
+                bufferInfo.flags = mapExtractorFlagsToBufferFlags(videoExtractor.getSampleFlags());
                 muxer.writeSampleData(videoTrackIndex, buffer, bufferInfo);
                 videoExtractor.advance();
             }
@@ -343,7 +346,7 @@ public class SmartMuxManager {
                     break;
                 }
                 bufferInfo.presentationTimeUs = audioExtractor.getSampleTime();
-                bufferInfo.flags = audioExtractor.getSampleFlags();
+                bufferInfo.flags = mapExtractorFlagsToBufferFlags(audioExtractor.getSampleFlags());
                 muxer.writeSampleData(audioTrackIndex, buffer, bufferInfo);
                 audioExtractor.advance();
             }
@@ -367,6 +370,17 @@ public class SmartMuxManager {
                 } catch (Exception ignored) {}
             }
         }
+    }
+
+    private static int mapExtractorFlagsToBufferFlags(int sampleFlags) {
+        int flags = 0;
+        if ((sampleFlags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+            flags |= MediaCodec.BUFFER_FLAG_KEY_FRAME;
+        }
+        if ((sampleFlags & MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
+            flags |= MediaCodec.BUFFER_FLAG_PARTIAL_FRAME;
+        }
+        return flags;
     }
 
     private static void cleanOldTempMuxFiles(Context context) {

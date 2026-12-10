@@ -147,12 +147,24 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
   readonly markAsModalOpen = signal(false);
   readonly moveModalOpen = signal(false);
   readonly toastMessage = signal<string | null>(null);
+  readonly videoPermissionState = this.libraryService.videoPermissionState;
+  readonly videoPermPermanentlyDenied = this.libraryService.videoPermPermanentlyDenied;
+
+  async manageVideoAccess(openSettings = false): Promise<void> {
+    await this.libraryService.manageVideoPermission(openSettings);
+  }
 
   private touchStartX = 0;
   private touchStartY = 0;
   private longPressTimer: any = null;
+  private searchDebounceTimer: any = null;
   private isLongPressTriggered = false;
   private backListener: any = null;
+
+  private readonly naturalBaseCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  private readonly naturalVariantCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'variant' });
+  private readonly alphaBaseCollator = new Intl.Collator(undefined, { sensitivity: 'base' });
+  private readonly alphaVariantCollator = new Intl.Collator(undefined, { sensitivity: 'variant' });
 
   readonly selectedVideos = computed<Video[]>(() => {
     const ids = this.selectedIds();
@@ -291,7 +303,7 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
         videos,
         count: videos.length,
       }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => this.alphaVariantCollator.compare(a.name, b.name));
   });
 
   // Total videos in library
@@ -309,14 +321,9 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
     switch (sort) {
       case 'title': {
         if (advanced.naturalSort) {
-          cmp = a.title.localeCompare(b.title, undefined, {
-            numeric: true,
-            sensitivity: advanced.caseInsensitive ? 'base' : 'variant',
-          });
+          cmp = (advanced.caseInsensitive ? this.naturalBaseCollator : this.naturalVariantCollator).compare(a.title, b.title);
         } else {
-          cmp = advanced.caseInsensitive
-            ? a.title.toLowerCase().localeCompare(b.title.toLowerCase())
-            : a.title.localeCompare(b.title);
+          cmp = (advanced.caseInsensitive ? this.alphaBaseCollator : this.alphaVariantCollator).compare(a.title, b.title);
         }
         break;
       }
@@ -331,7 +338,7 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
           if (aMod !== bMod) {
             cmp = aMod - bMod;
           } else {
-            cmp = a.id.localeCompare(b.id);
+            cmp = this.alphaVariantCollator.compare(a.id, b.id);
           }
         }
         break;
@@ -365,19 +372,19 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
       case 'path': {
         const aPath = (a.folderPath || '') + '/' + a.title;
         const bPath = (b.folderPath || '') + '/' + b.title;
-        cmp = aPath.localeCompare(bPath);
+        cmp = this.alphaVariantCollator.compare(aPath, bPath);
         break;
       }
       case 'frameRate': {
-        cmp = this.getVideoFps(a).localeCompare(this.getVideoFps(b));
+        cmp = this.alphaVariantCollator.compare(this.getVideoFps(a), this.getVideoFps(b));
         break;
       }
       case 'type': {
-        cmp = this.getVideoFormat(a).localeCompare(this.getVideoFormat(b));
+        cmp = this.alphaVariantCollator.compare(this.getVideoFormat(a), this.getVideoFormat(b));
         break;
       }
       default: {
-        cmp = a.title.localeCompare(b.title);
+        cmp = this.alphaVariantCollator.compare(a.title, b.title);
         break;
       }
     }
@@ -516,6 +523,14 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
 
   ngOnDestroy(): void {
     this.admobService.setOverlayActive('library-overlays', false);
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = null;
+    }
+    if (this.longPressTimer) {
+      clearTimeout(this.longPressTimer);
+      this.longPressTimer = null;
+    }
     if (this.contentArea?.nativeElement) {
       this.videoState.setLibraryScroll(this.activeFolder(), this.contentArea.nativeElement.scrollTop);
     }
@@ -546,7 +561,18 @@ export class Library implements OnInit, OnDestroy, AfterViewInit {
 
   onSearch(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
-    this.searchQuery.set(value);
+    if (this.searchDebounceTimer) {
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = null;
+    }
+    if (!value) {
+      this.searchQuery.set('');
+      return;
+    }
+    this.searchDebounceTimer = setTimeout(() => {
+      this.searchDebounceTimer = null;
+      this.searchQuery.set(value);
+    }, 150);
   }
 
   // =========================================================

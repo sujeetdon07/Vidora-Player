@@ -119,7 +119,7 @@ export class Manual implements OnInit, OnDestroy {
   @ViewChild('zoomPlayground', { static: false }) zoomPlaygroundRef!: ElementRef<HTMLDivElement>;
 
   // =========================================================
-  // SECTIONS DEFINITION (10 Core Chapters)
+  // SECTIONS DEFINITION (12 Core Chapters)
   // =========================================================
   readonly sections: ManualSection[] = [
     {
@@ -194,8 +194,26 @@ export class Manual implements OnInit, OnDestroy {
       keywords: ['delete', 'trash', 'recycle', 'restore', 'recover', 'safe', 'storage', 'retention', 'vault', 'secure', 'private', 'pin', 'biometric', 'hide', 'lock'],
     },
     {
-      id: 'shortcuts-tips',
+      id: 'music-player',
       number: '09',
+      icon: '🎵',
+      title: 'Music Player',
+      subtitle: 'Offline song library, slide tabs, background playback & vinyl UI',
+      badge: 'New',
+      keywords: ['music', 'audio', 'songs', 'mp3', 'flac', 'm4a', 'folders', 'albums', 'artists', 'favorites', 'shuffle', 'repeat', 'sleep timer', 'speed', 'background', 'mini player', 'slide', 'swipe', 'vinyl', 'equalizer'],
+    },
+    {
+      id: 'status-saver',
+      number: '10',
+      icon: '📥',
+      title: 'WA Status Saver',
+      subtitle: 'Save & share WhatsApp & Business photos and status videos locally',
+      badge: 'New',
+      keywords: ['whatsapp', 'business', 'status', 'saver', 'download', 'save', 'photos', 'videos', 'saved', 'statuses', 'folder access', 'share', 'slide', 'swipe', 'gallery'],
+    },
+    {
+      id: 'shortcuts-tips',
+      number: '11',
       icon: '⚡',
       title: 'PiP, Background Audio & Shortcuts',
       subtitle: 'Floating PiP overlay, background audio playback & hardware controls',
@@ -204,7 +222,7 @@ export class Manual implements OnInit, OnDestroy {
     },
     {
       id: 'faq-troubleshooting',
-      number: '10',
+      number: '12',
       icon: '❓',
       title: 'FAQ & Help',
       subtitle: 'Solutions for common questions & playback diagnostics',
@@ -333,6 +351,16 @@ export class Manual implements OnInit, OnDestroy {
       tag: 'Watch History & Resume',
       q: 'How does the floating Resume FAB work?',
       a: 'Whenever you have an unfinished video in your watch history, a glowing floating Resume button appears at the bottom-right corner of the Home screen. Tapping it instantly resumes your last watched video at the exact millisecond you left off.'
+    },
+    {
+      tag: 'Music Player',
+      q: 'How do I browse songs and control background music playback?',
+      a: 'Tap Music in the bottom navigation bar to open the dedicated Music Player. Swipe horizontally (or tap tabs) to switch between Songs, Folders, Albums, Artists, and Favorites. Playback continues in the background via Android MediaSession with lock-screen controls, sleep timer, playback speed, and a compact mini-player bar on both Music and Home screens.'
+    },
+    {
+      tag: 'WA Status Saver',
+      q: 'How do I grant access and download WhatsApp statuses?',
+      a: 'Tap Status Saver in the bottom navigation bar, choose WhatsApp or Business at the top, and tap Allow Folder Access to select the ".Statuses" folder (tap the 3-dots menu -> Show hidden files if it is hidden). Swipe horizontally between Videos, Photos, and Saved tabs, and tap Download to save a permanent copy to your device gallery under "Chaupal Statuses".'
     }
   ];
 
@@ -667,5 +695,18 @@ export class Manual implements OnInit, OnDestroy {
       this.simPanY.set(0);
     }
     this.showHud(`Zoom: ${Math.round(level * 100)}%`);
+  }
+
+  // =========================================================
+  // GESTURE TUTORIAL RESET (from Help page)
+  // =========================================================
+
+  resetGestureTutorial(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('vidora-gesture-tutorial-completed');
+      }
+    } catch {}
+    this.showHud('Gesture tutorial reset — open any video to see it again');
   }
 }

@@ -1,0 +1,36 @@
+<nav
+  class="app-bottom-nav"
+  [class.theme-light]="isLight()"
+  [class.theme-dark]="!isLight()"
+  aria-label="Primary navigation"
+>
+  <button
+    type="button"
+    class="nav-tab-item"
+    [class.active]="activeTab === 'videos'"
+    (click)="navigateTo('videos')"
+  >
+    <vidora-icon name="video_library" class="nav-tab-icon" [size]="22"></vidora-icon>
+    <span class="nav-tab-label">Videos</span>
+  </button>
+
+  <button
+    type="button"
+    class="nav-tab-item"
+    [class.active]="activeTab === 'music'"
+    (click)="navigateTo('music')"
+  >
+    <vidora-icon name="music_note" class="nav-tab-icon" [size]="22"></vidora-icon>
+    <span class="nav-tab-label">Music</span>
+  </button>
+
+  <button
+    type="button"
+    class="nav-tab-item"
+    [class.active]="activeTab === 'status-saver'"
+    (click)="navigateTo('status-saver')"
+  >
+    <vidora-icon name="status_ring" class="nav-tab-icon" [size]="22"></vidora-icon>
+    <span class="nav-tab-label">Status Saver</span>
+  </button>
+</nav>

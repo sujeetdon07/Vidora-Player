@@ -81,114 +81,134 @@ textarea {
 
   /* Dynamic AdMob Banner Layout Variables */
   --banner-height: 0px;
+  --global-mini-player-clearance: 0px;
   --app-bottom-clearance: calc(var(--safe-area-bottom, 0px) + var(--banner-height, 0px));
 
-  --primary-accent: #8b5cf6;
-  --primary-accent-rgb: 139, 92, 246;
-  --primary-accent-gradient: linear-gradient(135deg, #8a2be2 0%, #7c3aed 50%, #9333ea 100%);
-  --header-purple: linear-gradient(135deg, #8a2be2 0%, #7c3aed 50%, #9333ea 100%);
+  --primary-accent: #7965f5;
+  --primary-accent-rgb: 121, 101, 245;
+  --primary-accent-gradient: linear-gradient(155deg, #8370f8 0%, #6550e3 100%);
+  --header-purple: linear-gradient(155deg, #8370f8 0%, #6550e3 100%);
   --primary-accent-text: #ffffff;
-  --accent-color: #8b5cf6;
+  --accent-color: #7965f5;
   --accent-contrast: #ffffff;
-  --bg-header: linear-gradient(135deg, #8a2be2 0%, #7c3aed 50%, #9333ea 100%);
-  --header-bg-solid: #8b5cf6;
+  --bg-header: linear-gradient(155deg, #8370f8 0%, #6550e3 100%);
+  --header-bg-solid: #7965f5;
 
-  /* Default adaptive light values */
-  --app-background: #f8f9fe;
+  /* Default adaptive light values (soft lavender-ice) */
+  --app-background: #eef2fb;
   --app-background-secondary: #ffffff;
   --app-surface: #ffffff;
-  --app-surface-elevated: #f1f5f9;
-  --bg-dark: #f8f9fe;
+  --app-surface-elevated: #f4f7ff;
+  --bg-dark: #eef2fb;
   --bg-surface: #ffffff;
-  --bg-surface-elevated: #f1f5f9;
-  --border-color: rgba(0, 0, 0, 0.08);
-  --divider-color: rgba(0, 0, 0, 0.06);
-  --text-primary: #0f172a;
-  --text-secondary: #64748b;
-  --text-tertiary: #94a3b8;
-  --text-muted: #94a3b8;
-  --icon-primary: #0f172a;
-  --icon-secondary: #64748b;
-  --icon-muted: #94a3b8;
-  --input-background: #f1f5f9;
-  --input-text: #0f172a;
-  --input-placeholder: #94a3b8;
-  --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+  --bg-surface-elevated: #f4f7ff;
+  --border-color: rgba(121, 101, 245, 0.12);
+  --divider-color: rgba(30, 36, 56, 0.08);
+  --text-primary: #1e2438;
+  --text-secondary: #525c7a;
+  --text-tertiary: #6b7594;
+  --text-muted: #6b7594;
+  --icon-primary: #1e2438;
+  --icon-secondary: #525c7a;
+  --icon-muted: #6b7594;
+  --input-background: #f1f4fc;
+  --input-text: #1e2438;
+  --input-placeholder: #6b7594;
+  --card-shadow: 0 8px 22px rgba(95, 72, 219, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.theme-light) {
-    --app-background: #0b0c14;
-    --app-background-secondary: #12121c;
-    --app-surface: #12121c;
-    --app-surface-elevated: #1b1b28;
-    --bg-dark: #0b0c14;
-    --bg-surface: #12121c;
-    --bg-surface-elevated: #1b1b28;
-    --border-color: rgba(255, 255, 255, 0.08);
-    --divider-color: rgba(255, 255, 255, 0.06);
-    --text-primary: #f9fafb;
-    --text-secondary: #9ca3af;
-    --text-tertiary: #6b7280;
-    --text-muted: #64748b;
-    --icon-primary: #f9fafb;
-    --icon-secondary: #9ca3af;
-    --icon-muted: #64748b;
-    --input-background: rgba(255, 255, 255, 0.08);
-    --input-text: #f9fafb;
-    --input-placeholder: #6b7280;
-    --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+    --app-background: #171a2b;
+    --app-background-secondary: #1d2136;
+    --app-surface: #22263f;
+    --app-surface-elevated: #282d4a;
+    --bg-dark: #171a2b;
+    --bg-surface: #22263f;
+    --bg-surface-elevated: #282d4a;
+    --border-color: rgba(154, 139, 250, 0.14);
+    --divider-color: rgba(255, 255, 255, 0.08);
+    --text-primary: #f1f5ff;
+    --text-secondary: #b4bdd8;
+    --text-tertiary: #8c96b8;
+    --text-muted: #8c96b8;
+    --icon-primary: #f1f5ff;
+    --icon-secondary: #b4bdd8;
+    --icon-muted: #8c96b8;
+    --input-background: rgba(255, 255, 255, 0.09);
+    --input-text: #f1f5ff;
+    --input-placeholder: #8c96b8;
+    --card-shadow: 0 6px 22px rgba(15, 18, 36, 0.32);
   }
 }
 
 :root.theme-light,
 .theme-light {
-  --app-background: #f8f9fe;
+  --app-background: #eef2fb;
   --app-background-secondary: #ffffff;
   --app-surface: #ffffff;
-  --app-surface-elevated: #f1f5f9;
-  --bg-dark: #f8f9fe;
+  --app-surface-elevated: #f4f7ff;
+  --bg-dark: #eef2fb;
   --bg-surface: #ffffff;
-  --bg-surface-elevated: #f1f5f9;
-  --border-color: rgba(0, 0, 0, 0.08);
-  --divider-color: rgba(0, 0, 0, 0.06);
-  --text-primary: #0f172a;
-  --text-secondary: #64748b;
-  --text-tertiary: #94a3b8;
-  --text-muted: #94a3b8;
-  --icon-primary: #0f172a;
-  --icon-secondary: #64748b;
-  --icon-muted: #94a3b8;
-  --input-background: #f1f5f9;
-  --input-text: #0f172a;
-  --input-placeholder: #94a3b8;
-  --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+  --bg-surface-elevated: #f4f7ff;
+  --border-color: rgba(121, 101, 245, 0.12);
+  --divider-color: rgba(30, 36, 56, 0.08);
+  --text-primary: #1e2438;
+  --text-secondary: #525c7a;
+  --text-tertiary: #6b7594;
+  --text-muted: #6b7594;
+  --icon-primary: #1e2438;
+  --icon-secondary: #525c7a;
+  --icon-muted: #6b7594;
+  --input-background: #f1f4fc;
+  --input-text: #1e2438;
+  --input-placeholder: #6b7594;
+  --card-shadow: 0 8px 22px rgba(95, 72, 219, 0.08);
 }
 
 :root.theme-dark,
 .theme-dark {
-  --app-background: #0b0c14;
-  --app-background-secondary: #12121c;
-  --app-surface: #12121c;
-  --app-surface-elevated: #1b1b28;
-  --bg-dark: #0b0c14;
-  --bg-surface: #12121c;
-  --bg-surface-elevated: #1b1b28;
-  --border-color: rgba(255, 255, 255, 0.08);
-  --divider-color: rgba(255, 255, 255, 0.06);
-  --text-primary: #f9fafb;
-  --text-secondary: #9ca3af;
-  --text-tertiary: #6b7280;
-  --text-muted: #64748b;
-  --icon-primary: #f9fafb;
-  --icon-secondary: #9ca3af;
-  --icon-muted: #64748b;
-  --input-background: rgba(255, 255, 255, 0.08);
-  --input-text: #f9fafb;
-  --input-placeholder: #6b7280;
-  --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  --app-background: #171a2b;
+  --app-background-secondary: #1d2136;
+  --app-surface: #22263f;
+  --app-surface-elevated: #282d4a;
+  --bg-dark: #171a2b;
+  --bg-surface: #22263f;
+  --bg-surface-elevated: #282d4a;
+  --border-color: rgba(154, 139, 250, 0.14);
+  --divider-color: rgba(255, 255, 255, 0.08);
+  --text-primary: #f1f5ff;
+  --text-secondary: #b4bdd8;
+  --text-tertiary: #8c96b8;
+  --text-muted: #8c96b8;
+  --icon-primary: #f1f5ff;
+  --icon-secondary: #b4bdd8;
+  --icon-muted: #8c96b8;
+  --input-background: rgba(255, 255, 255, 0.09);
+  --input-text: #f1f5ff;
+  --input-placeholder: #8c96b8;
+  --card-shadow: 0 6px 22px rgba(15, 18, 36, 0.32);
 }
 
+
+:root.theme-dark.theme-amoled,
+.theme-dark.theme-amoled {
+  --md-sys-color-surface: #000000;
+  --md-sys-color-surface-variant: #12121a;
+  --md-sys-color-surface-container-lowest: #000000;
+  --md-sys-color-surface-container-low: #07070c;
+  --md-sys-color-surface-container: #0e0e16;
+  --md-sys-color-surface-container-high: #161622;
+  --md-sys-color-surface-container-highest: #1e1e2c;
+
+  --app-background: #000000;
+  --app-background-secondary: #08080e;
+  --app-surface: #090910;
+  --app-surface-elevated: #13131e;
+  --bg-dark: #000000;
+  --bg-surface: #090910;
+  --bg-surface-elevated: #13131e;
+}
 
 html,
 body {
@@ -290,6 +310,33 @@ app-root {
 }
 
 
+/* Global Mini Player bottom clearance on eligible scrollable pages */
+body.has-global-mini-player {
+  .status-content,
+  .content-panel:not(.has-resume-fab) {
+    padding-bottom: calc(158px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px))) !important;
+  }
+
+  .content-panel.has-resume-fab {
+    padding-bottom: calc(228px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px))) !important;
+  }
+
+  .continue-watch-fab {
+    bottom: calc(140px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px))) !important;
+  }
+
+  .content-area,
+  .library-content,
+  .theme-content,
+  .manual-content {
+    padding-bottom: calc(96px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px))) !important;
+  }
+
+  .recycle-bin-page {
+    padding-bottom: calc(96px + var(--app-bottom-clearance, var(--safe-area-bottom, 0px))) !important;
+  }
+}
+
 /* Universal 2-Line Clamped Folder and Title Text Behavior */
 .folder-title,
 .folder-name-clamp,
@@ -353,8 +400,8 @@ app-root {
 :root.theme-dark .ios-toggle:not(.active):not(.checked):not(.on),
 :root.theme-dark .report-switch:not(.active):not(.checked):not(.on),
 :root.theme-dark .royal-toggle-switch:not(.active):not(.checked):not(.on) {
-  background: #1e293b !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.22) !important;
+  background: #282d4a !important;
+  border: 1.5px solid rgba(154, 139, 250, 0.24) !important;
 }
 
 /* Active State for ALL toggles in both themes */

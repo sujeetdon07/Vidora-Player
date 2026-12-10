@@ -1,59 +1,28 @@
-# VidoraPlayer
+# VidoVista (Chaupal Player)
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 21.2.21.
+Local-first Android media suite powered by **Angular 21**, **Capacitor 8**, and **AndroidX Media3 1.8.0** (`com.vidora.player`).
 
-## Development server
+## Core Features
 
-To start a local development server, run:
+- **4K/8K Video Player**: Hardware-accelerated Media3 ExoPlayer with gesture brightness/volume/scrubbing controls, pinch-to-zoom, Picture-in-Picture (PiP), subtitle styling, equalizer, SmartMux audio pairing, and Resume Video FAB.
+- **Offline Music Player (`/music`)**: Dedicated background music player backed by `MusicPlaybackService` (`MediaSessionService`), supporting Songs, Folders, Albums, Artists, and Favorites with horizontal slide navigation, animated vinyl disc artwork, sleep timer, playback speed, lock-screen controls, and a Home mini-player bar.
+- **WhatsApp Status Saver (`/status-saver`)**: Browse, preview, download to gallery (`Chaupal Statuses`), delete, and share photos/videos from WhatsApp & WA Business via Android Storage Access Framework (SAF), with horizontal slide navigation across `Videos | Photos | Saved` and swipeable lightbox preview.
+- **Privacy & Library Management**: Biometric/PIN Private Vault (`.vidora_vault`), 30-day Recycle Bin (`.vidora_trash`), 36 themes, and 18 languages.
 
-```bash
-ng serve
-```
-
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
-
-## Code scaffolding
-
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+## Development & Verification
 
 ```bash
-ng generate component component-name
+# Run Vitest unit tests
+npm test
+
+# Build web assets & sync Android project
+npm run android:sync
+
+# Build Android debug APK (inside android/)
+.\gradlew.bat :app:assembleDebug
+
+# Build signed production AAB (inside android/)
+.\gradlew.bat :app:bundleRelease
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+See [memory.md](./memory.md) for detailed architecture, plugin contracts, and Android 15/16 compatibility notes.

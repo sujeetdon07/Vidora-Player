@@ -4,16 +4,16 @@
   z-index: 999;
   display: flex;
   flex-direction: column;
-  background: #0b0c14;
-  color: #ffffff;
+  background: var(--bg-dark, #171a2b);
+  color: var(--text-primary, #f1f5ff);
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden;
   font-family: inherit;
 
   &.theme-light {
-    background: #f8f9fe;
-    color: #0f172a;
+    background: var(--bg-dark, #eef2fb);
+    color: var(--text-primary, #1e2438);
   }
 }
 
@@ -89,13 +89,13 @@
     width: 68px;
     height: 68px;
     border-radius: 22px;
-    background: linear-space-gradient, rgba(139, 92, 246, 0.16);
-    border: 1.5px solid rgba(139, 92, 246, 0.4);
+    background: rgba(var(--primary-accent-rgb, 121, 101, 245), 0.16);
+    border: 1.5px solid rgba(var(--primary-accent-rgb, 121, 101, 245), 0.4);
     display: grid;
     place-items: center;
-    color: #a78bfa;
+    color: var(--primary-accent, #7965f5);
     margin-bottom: 18px;
-    box-shadow: 0 8px 24px rgba(139, 92, 246, 0.25);
+    box-shadow: 0 8px 24px rgba(var(--primary-accent-rgb, 121, 101, 245), 0.24);
 
     .shield-lock-svg {
       width: 34px;
@@ -146,10 +146,10 @@
     }
 
     &.filled {
-      background: #8b5cf6;
-      border-color: #8b5cf6;
+      background: var(--primary-accent, #7965f5);
+      border-color: var(--primary-accent, #7965f5);
       transform: scale(1.15);
-      box-shadow: 0 0 12px rgba(139, 92, 246, 0.6);
+      box-shadow: 0 0 12px rgba(var(--primary-accent-rgb, 121, 101, 245), 0.55);
     }
 
     &.error {
@@ -165,10 +165,27 @@
 }
 
 @keyframes pinShake {
-  10%, 90% { transform: translate3d(-3px, 0, 0); }
-  20%, 80% { transform: translate3d(5px, 0, 0); }
-  30%, 50%, 70% { transform: translate3d(-6px, 0, 0); }
-  40%, 60% { transform: translate3d(6px, 0, 0); }
+
+  10%,
+  90% {
+    transform: translate3d(-3px, 0, 0);
+  }
+
+  20%,
+  80% {
+    transform: translate3d(5px, 0, 0);
+  }
+
+  30%,
+  50%,
+  70% {
+    transform: translate3d(-6px, 0, 0);
+  }
+
+  40%,
+  60% {
+    transform: translate3d(6px, 0, 0);
+  }
 }
 
 .pin-error-banner {
@@ -770,6 +787,7 @@
     opacity: 0;
     transform: scale(0.92) translateY(-4px);
   }
+
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
@@ -838,9 +856,11 @@
       &.blue-bubble {
         background: rgba(59, 130, 246, 0.16);
       }
+
       &.red-bubble {
         background: rgba(239, 68, 68, 0.16);
       }
+
       &.purple-bubble {
         background: rgba(139, 92, 246, 0.16);
       }
@@ -1029,6 +1049,7 @@
     opacity: 0;
     transform: scale(0.94) translateY(10px);
   }
+
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
@@ -1036,8 +1057,13 @@
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 /* Forgot PIN recovery link */
@@ -1102,6 +1128,7 @@
     opacity: 0;
     transform: translate(-50%, 12px);
   }
+
   to {
     opacity: 1;
     transform: translate(-50%, 0);

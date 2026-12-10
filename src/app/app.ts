@@ -1,19 +1,21 @@
-import { Component, inject, signal, OnInit } from '@angular/core';
-import { RouterOutlet, Router, NavigationEnd } from '@angular/router';
+import { Component, effect, inject, signal, OnInit } from '@angular/core';
+import { RouterOutlet, Router, NavigationEnd, NavigationStart } from '@angular/router';
 import { filter } from 'rxjs/operators';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { ThemeService } from './core/services/theme';
 import { VaultService, formatTransferSize } from './core/services/vault';
 import { AdMobService } from './core/services/admob';
+import { MusicPlayerService } from './core/services/music-player.service';
 
 import { VidoraIconComponent } from './shared/components/vidora-icon';
+import { GlobalMiniPlayerComponent } from './shared/components/global-mini-player/global-mini-player.component';
 
 const Media3Player = registerPlugin<any>('Media3Player');
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, VidoraIconComponent],
+  imports: [RouterOutlet, VidoraIconComponent, GlobalMiniPlayerComponent],
   templateUrl: './app.html',
   styleUrl: './app.scss'
 })
@@ -23,10 +25,34 @@ export class App implements OnInit {
   private readonly themeService = inject(ThemeService); // Initialize Theme globally
   readonly admobService = inject(AdMobService);
   readonly vaultService = inject(VaultService);
+  private readonly musicPlayerService = inject(MusicPlayerService);
   readonly formatTransferSize = formatTransferSize;
   readonly isNative = Capacitor.isNativePlatform();
 
+  constructor() {
+    effect(() => {
+      const route = this.musicPlayerService.pendingNotificationRoute();
+      if (!route) return;
+      this.musicPlayerService.clearPendingNotificationRoute();
+      if (route.startsWith('/music')) {
+        void this.musicPlayerService.restoreSavedSession().then(() => {
+          this.musicPlayerService.triggerOpenNowPlaying();
+          void this.router.navigate(['/music'], {
+            queryParams: { nowPlaying: '1' },
+          });
+        });
+      } else {
+        void this.router.navigateByUrl(route);
+      }
+    });
+  }
+
   ngOnInit(): void {
+    // Restore saved music playback state quietly without stealing focus or auto-playing unexpectedly
+    if (Capacitor.isNativePlatform()) {
+      void this.musicPlayerService.checkPendingDeepLink();
+      void this.musicPlayerService.restoreSavedSession();
+    }
     // Safety watchdog: dismiss native splash if route fails to mount or on unexpected error
     setTimeout(() => {
       void SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => {});
@@ -35,12 +61,17 @@ export class App implements OnInit {
     // Initialize native safe area insets for Android 15 edge-to-edge
     void this.initSafeArea();
 
-    // Initialize AdMob and UMP in the background after initial UI frame
-    setTimeout(() => {
-      void this.admobService.initAdMobAndUmp();
-    }, 400);
+    // Initialize AdMob and UMP immediately without blocking UI paint
+    void this.admobService.initAdMobAndUmp();
 
-    // Listen to route changes: bottom banner on eligible screens (NOT home, NOT library, NOT player)
+    // Detach previous route native ads and cancel stale queued loads when navigation starts
+    this.router.events
+      .pipe(filter((event): event is NavigationStart => event instanceof NavigationStart))
+      .subscribe(() => {
+        this.admobService.onRouteChange();
+      });
+
+    // Listen to route changes: bottom banner on eligible screens
     this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
       .subscribe((event) => {
@@ -49,10 +80,8 @@ export class App implements OnInit {
         }
         const url = event.urlAfterRedirects || event.url;
         const cleanUrl = (url || '').split('?')[0].toLowerCase();
-        if (cleanUrl !== '/' && cleanUrl !== '' && cleanUrl !== '/home') {
-          void this.admobService.detachAllNativeViews();
-        }
-        if (this.admobService.isRouteEligibleForBanner(url)) {
+        const isMusicNowPlaying = cleanUrl.startsWith('/music') && url.includes('nowPlaying=1');
+        if (this.admobService.isRouteEligibleForBanner(url) || isMusicNowPlaying) {
           void this.admobService.showBottomBanner();
         } else {
           void this.admobService.hideBottomBanner();

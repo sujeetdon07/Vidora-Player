@@ -4,4 +4,7 @@
     <string name="title_activity_main">VidoVista</string>
     <string name="package_name">com.vidora.player</string>
     <string name="custom_url_scheme">com.vidora.player</string>
+    <string name="widget_small_desc">VidoVista compact music controls</string>
+    <string name="widget_medium_desc">VidoVista music player with artwork and controls</string>
+    <string name="widget_large_desc">VidoVista expanded music widget with album info and queue controls</string>
 </resources>

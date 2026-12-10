@@ -1,15 +1,20 @@
 package com.vidora.player;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -150,6 +155,42 @@ public final class AndroidCompatibility {
     public static boolean hasRequiredVideoPermission(@Nullable Context context) {
         PermissionState state = getVideoPermissionState(context);
         return state == PermissionState.GRANTED_FULL || state == PermissionState.GRANTED_PARTIAL;
+    }
+
+    /**
+     * Checks whether a denied runtime permission can no longer trigger a system prompt
+     * ("Don't allow" permanently selected).
+     */
+    public static boolean isPermissionPermanentlyDenied(
+        @Nullable Activity activity,
+        @NonNull String permission,
+        boolean wasAskedBefore
+    ) {
+        if (!wasAskedBefore || activity == null) {
+            return false;
+        }
+        if (ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        return !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission);
+    }
+
+    /**
+     * Opens the system App Info / Permissions screen so users can switch to
+     * "Always allow all" or re-enable permanently denied media permissions.
+     */
+    public static boolean openAppSettings(@Nullable Activity activity) {
+        if (activity == null) return false;
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.fromParts("package", activity.getPackageName(), null));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "openAppSettings error: " + e.getMessage());
+            return false;
+        }
     }
 
     // =========================================================================

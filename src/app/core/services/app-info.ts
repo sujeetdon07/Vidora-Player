@@ -12,12 +12,12 @@ export interface AppReleaseInfo {
 }
 
 export const APP_INFO_CONFIG: AppReleaseInfo = {
-  version: '1.1.3',
+  version: '1.2.3',
   edition: 'Pro',
-  buildNumber: '1013',
+  buildNumber: '1023',
   appName: 'VidoVista',
   packageName: 'com.vidora.player',
-  releaseDate: '2026-09-16',
+  releaseDate: '2026-11-30',
 };
 
 @Injectable({

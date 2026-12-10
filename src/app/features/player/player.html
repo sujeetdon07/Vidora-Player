@@ -3,6 +3,7 @@
   [class.night-mode]="isNightMode()"
   [class.player-locked]="isLocked()"
   [class.native-active]="!isWeb"
+  [class.in-pip]="playerService.pictureInPicture()"
   [class.landscape-presentation]="isLandscapePresentation()"
 >
 
@@ -97,7 +98,7 @@
           <!-- ICON BADGE WITH VIDORA SVG ICON -->
           <div class="hud-icon-badge" [class.seek-icon]="hud.type === 'seek'">
             @if (hud.type === 'seek') {
-              <vidora-icon name="fast_forward"></vidora-icon>
+              <vidora-icon [name]="hud.icon || 'fast_forward'"></vidora-icon>
             } @else if (hud.icon === 'speed') {
               <vidora-icon name="speed"></vidora-icon>
             } @else if (hud.icon === 'rotate') {
@@ -317,14 +318,14 @@
             <span class="tool-label">{{ playbackSpeed() }}x</span>
           </button>
 
-          <!-- 3. Rotate (Portrait ↔ Landscape toggle) -->
-          <button type="button" class="tool-item" (click)="cycleOrientation()"
-            [title]="isLandscapePresentation() ? 'Switch to Portrait' : 'Switch to Landscape'"
-            [attr.aria-label]="isLandscapePresentation() ? 'Switch to Portrait' : 'Switch to Landscape'">
-            <div class="tool-icon" [class.active-accent]="isLandscapePresentation()">
-              <vidora-icon name="screen_rotation"></vidora-icon>
+          <!-- 3. Rotation Lock (Auto-Rotate vs Locked toggle) -->
+          <button type="button" class="tool-item" (click)="toggleRotationLock()"
+            [title]="isRotationLocked() ? 'Rotation Locked (Tap to unlock)' : 'Auto-Rotate Enabled (Tap to lock)'"
+            [attr.aria-label]="isRotationLocked() ? 'Rotation Locked' : 'Auto-Rotate Enabled'">
+            <div class="tool-icon" [class.active-accent]="isRotationLocked()">
+              <vidora-icon [name]="isRotationLocked() ? 'screen_lock_rotation' : 'screen_rotation'"></vidora-icon>
             </div>
-            <span class="tool-label">{{ isLandscapePresentation() ? 'Portrait' : 'Landscape' }}</span>
+            <span class="tool-label">{{ isRotationLocked() ? t('player.locked', 'Locked') : t('player.rotLock', 'Rot Lock') }}</span>
           </button>
 
           <!-- 4. Snap -->
@@ -418,6 +419,8 @@
             [value]="sliderValue()" 
             (input)="onSeekInput($event)" 
             (change)="onSeekChange($event)"
+            (pointerup)="onSeekEnd($event)"
+            (touchend)="onSeekEnd($event)"
             class="screenshot-seek-slider"
             aria-label="Video Seek Timeline"
           />
@@ -1735,8 +1738,8 @@
                   <button type="button" class="chip-btn chip-action" (click)="lockPlayer()">
                     <vidora-icon name="lock" class="action-icon"></vidora-icon> {{ t('player.screenLock', 'Lock Screen') }}
                   </button>
-                  <button type="button" class="chip-btn chip-action" (click)="toggleRotation()">
-                    <vidora-icon name="screen_rotation" class="action-icon"></vidora-icon> {{ t('player.rotate90', 'Rotate 90°') }}
+                  <button type="button" class="chip-btn chip-action" (click)="toggleRotationLock()">
+                    <vidora-icon [name]="isRotationLocked() ? 'screen_lock_rotation' : 'screen_rotation'" class="action-icon"></vidora-icon> {{ isRotationLocked() ? t('player.unlockRotation', 'Unlock Rotation') : t('player.rotationLock', 'Rotation Lock') }}
                   </button>
                 </div>
               </section>
@@ -2136,6 +2139,204 @@
         </div>
       }
     </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- FIRST-TIME GESTURE TUTORIAL OVERLAY                        -->
+  <!-- ========================================================= -->
+  @if (showGestureTutorial()) {
+    <div
+      class="gesture-tutorial-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Player Gesture Tutorial"
+      (pointerdown)="$event.stopPropagation()"
+      (pointermove)="$event.stopPropagation()"
+      (pointerup)="$event.stopPropagation()"
+      (pointercancel)="$event.stopPropagation()"
+    >
+      <!-- Dimmed backdrop -->
+      <div class="tut-backdrop" aria-hidden="true"></div>
+
+      <!-- Tutorial Card -->
+      <div class="tut-card">
+
+        <!-- Skip button (top right) -->
+        <button
+          class="tut-skip-btn"
+          type="button"
+          (click)="closeTutorial(false)"
+          aria-label="Skip tutorial"
+        >Skip</button>
+
+        <!-- Progress dots -->
+        <div class="tut-dots" aria-label="Step {{ tutorialStep() + 1 }} of {{ TUTORIAL_TOTAL_STEPS }}">
+          @for (i of [0,1,2,3,4,5]; track i) {
+            <span class="tut-dot" [class.active]="tutorialStep() === i" aria-hidden="true"></span>
+          }
+        </div>
+
+        <!-- ── Step 0: Seek ───────────────────────────── -->
+        @if (tutorialStep() === 0) {
+          <div class="tut-step" aria-live="polite">
+            <div class="tut-anim-area">
+              <div class="tut-anim seek-anim">
+                <div class="tut-finger seek-finger" aria-hidden="true">
+                  <div class="tut-finger-body"></div>
+                  <div class="tut-seek-trail left-trail" aria-hidden="true"></div>
+                  <div class="tut-seek-trail right-trail" aria-hidden="true"></div>
+                </div>
+                <div class="tut-arrow left-arrow" aria-hidden="true">◀</div>
+                <div class="tut-arrow right-arrow" aria-hidden="true">▶</div>
+              </div>
+            </div>
+            <h2 class="tut-title">Swipe to Seek</h2>
+            <p class="tut-desc">Swipe left or right to move backward or forward through the video.</p>
+          </div>
+        }
+
+        <!-- ── Step 1: Brightness ─────────────────────── -->
+        @if (tutorialStep() === 1) {
+          <div class="tut-step" aria-live="polite">
+            <div class="tut-anim-area">
+              <div class="tut-anim brightness-anim">
+                <div class="tut-screen-half left-zone" aria-hidden="true">
+                  <div class="tut-zone-label">LEFT</div>
+                  <div class="tut-finger vert-finger" aria-hidden="true">
+                    <div class="tut-finger-body"></div>
+                  </div>
+                  <div class="tut-vert-arrows" aria-hidden="true">
+                    <span class="tut-vert-arrow up">▲</span>
+                    <span class="tut-vert-arrow down">▼</span>
+                  </div>
+                  <div class="tut-brightness-icon" aria-hidden="true">☀️</div>
+                </div>
+              </div>
+            </div>
+            <h2 class="tut-title">Adjust Brightness</h2>
+            <p class="tut-desc">Swipe up or down on the <strong>left side</strong> to adjust screen brightness.</p>
+          </div>
+        }
+
+        <!-- ── Step 2: Volume ─────────────────────────── -->
+        @if (tutorialStep() === 2) {
+          <div class="tut-step" aria-live="polite">
+            <div class="tut-anim-area">
+              <div class="tut-anim volume-anim">
+                <div class="tut-screen-half right-zone" aria-hidden="true">
+                  <div class="tut-zone-label">RIGHT</div>
+                  <div class="tut-finger vert-finger" aria-hidden="true">
+                    <div class="tut-finger-body"></div>
+                  </div>
+                  <div class="tut-vert-arrows" aria-hidden="true">
+                    <span class="tut-vert-arrow up">▲</span>
+                    <span class="tut-vert-arrow down">▼</span>
+                  </div>
+                  <div class="tut-volume-icon" aria-hidden="true">🔊</div>
+                </div>
+              </div>
+            </div>
+            <h2 class="tut-title">Adjust Volume</h2>
+            <p class="tut-desc">Swipe up or down on the <strong>right side</strong> to adjust media volume.</p>
+          </div>
+        }
+
+        <!-- ── Step 3: Zoom ───────────────────────────── -->
+        @if (tutorialStep() === 3) {
+          <div class="tut-step" aria-live="polite">
+            <div class="tut-anim-area">
+              <div class="tut-anim pinch-anim">
+                <div class="tut-pinch-pair" aria-hidden="true">
+                  <div class="tut-pinch-finger f1">
+                    <div class="tut-finger-body"></div>
+                  </div>
+                  <div class="tut-pinch-finger f2">
+                    <div class="tut-finger-body"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <h2 class="tut-title">Zoom the Video</h2>
+            <p class="tut-desc">Pinch in or out with two fingers to zoom the video up to 400%.</p>
+          </div>
+        }
+
+        <!-- ── Step 4: Double Tap ─────────────────────── -->
+        @if (tutorialStep() === 4) {
+          <div class="tut-step" aria-live="polite">
+            <div class="tut-anim-area">
+              <div class="tut-anim doubletap-anim">
+                <div class="tut-finger tap-finger" aria-hidden="true">
+                  <div class="tut-finger-body"></div>
+                </div>
+                <div class="tut-ripple tap-ripple r1" aria-hidden="true"></div>
+                <div class="tut-ripple tap-ripple r2" aria-hidden="true"></div>
+              </div>
+            </div>
+            <h2 class="tut-title">Double Tap</h2>
+            <p class="tut-desc">Double-tap the left or right edge to seek backward or forward. Double-tap the center to play or pause.</p>
+          </div>
+        }
+
+        <!-- ── Step 5: Long Press ─────────────────────── -->
+        @if (tutorialStep() === 5) {
+          <div class="tut-step" aria-live="polite">
+            <div class="tut-anim-area">
+              <div class="tut-anim longpress-anim">
+                <div class="tut-finger press-finger" aria-hidden="true">
+                  <div class="tut-finger-body"></div>
+                </div>
+                <div class="tut-hold-ring" aria-hidden="true"></div>
+              </div>
+            </div>
+            <h2 class="tut-title">Long Press</h2>
+            <p class="tut-desc">Press and hold anywhere to activate 2× Turbo Boost speed. Release to return to normal speed.</p>
+          </div>
+        }
+
+        <!-- ── Final step: You're Ready! ─────────────── -->
+        @if (tutorialStep() >= TUTORIAL_TOTAL_STEPS) {
+          <div class="tut-step tut-final" aria-live="polite">
+            <div class="tut-anim-area">
+              <div class="tut-ready-badge" aria-hidden="true">🎬</div>
+            </div>
+            <h2 class="tut-title">You're Ready!</h2>
+            <p class="tut-desc">Now you know the essential VidoVista player gestures.</p>
+          </div>
+        }
+
+        <!-- Navigation buttons -->
+        <div class="tut-nav">
+          @if (tutorialStep() > 0) {
+            <button
+              class="tut-btn tut-btn-back"
+              type="button"
+              (click)="tutorialBack()"
+              aria-label="Previous step"
+            >Back</button>
+          } @else {
+            <div class="tut-btn-spacer"></div>
+          }
+
+          @if (tutorialStep() < TUTORIAL_TOTAL_STEPS - 1) {
+            <button
+              class="tut-btn tut-btn-next"
+              type="button"
+              (click)="tutorialNext()"
+              aria-label="Next step"
+            >Next</button>
+          } @else {
+            <button
+              class="tut-btn tut-btn-finish"
+              type="button"
+              (click)="closeTutorial(true)"
+              aria-label="Start watching"
+            >Start Watching</button>
+          }
+        </div>
+
+      </div><!-- /tut-card -->
+    </div><!-- /gesture-tutorial-overlay -->
   }
 
 </div>

@@ -1,7 +1,7 @@
 import { Component, inject, computed, signal, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, ActivatedRoute } from '@angular/router';
-import { RecycleBinService, TrashedVideo, TrashedFolder } from '../../core/services/recycle-bin';
+import { RecycleBinService, TrashedVideo, TrashedAudio, TrashedFolder } from '../../core/services/recycle-bin';
 import { NavigationService } from '../../core/services/navigation';
 import { SettingsService } from '../../core/services/settings';
 import { ThemeService } from '../../core/services/theme';
@@ -28,10 +28,13 @@ export class RecycleBin implements OnInit, OnDestroy {
     return this.translationService.translate(key, defaultText);
   }
 
-  readonly activeTab = signal<'videos' | 'folders'>('videos');
+  readonly activeTab = signal<'videos' | 'music' | 'folders'>('videos');
 
   readonly trashedVideos = this.recycleBinService.trashedVideos;
   readonly trashedCount = this.recycleBinService.trashedCount;
+  readonly trashedAudios = this.recycleBinService.trashedAudios;
+  readonly trashedAudioCount = this.recycleBinService.trashedAudioCount;
+  readonly totalCount = this.recycleBinService.totalTrashedCount;
   readonly trashedFolders = this.recycleBinService.trashedFolders;
   readonly trashedFolderCount = computed(() => this.trashedFolders().length);
   readonly isLight = this.themeService.isLight;
@@ -40,16 +43,28 @@ export class RecycleBin implements OnInit, OnDestroy {
 
   // Modals for confirmation inside Recycle Bin
   readonly activePermanentDeleteVideo = signal<TrashedVideo | null>(null);
+  readonly activePermanentDeleteAudio = signal<TrashedAudio | null>(null);
   readonly activePermanentDeleteFolder = signal<TrashedFolder | null>(null);
   readonly showEmptyBinModal = signal(false);
 
   private readonly navCleanups: (() => void)[] = [];
 
   ngOnInit(): void {
+    const tabParam = this.route.snapshot.queryParams['tab'];
+    if (tabParam === 'music' || (this.trashedCount() === 0 && this.trashedAudioCount() > 0)) {
+      this.activeTab.set('music');
+    }
+
     this.navCleanups.push(
       this.navService.registerHandler('recycle-bin-confirm-modal', 40, () => {
-        if (this.activePermanentDeleteVideo() || this.activePermanentDeleteFolder() || this.showEmptyBinModal()) {
+        if (
+          this.activePermanentDeleteVideo() ||
+          this.activePermanentDeleteAudio() ||
+          this.activePermanentDeleteFolder() ||
+          this.showEmptyBinModal()
+        ) {
           this.activePermanentDeleteVideo.set(null);
+          this.activePermanentDeleteAudio.set(null);
           this.activePermanentDeleteFolder.set(null);
           this.showEmptyBinModal.set(false);
           return true;
@@ -77,8 +92,8 @@ export class RecycleBin implements OnInit, OnDestroy {
     }
   }
 
-  getDaysRemaining(video: TrashedVideo): number {
-    return this.recycleBinService.getDaysRemaining(video);
+  getDaysRemaining(item: { expiresAt: number }): number {
+    return this.recycleBinService.getDaysRemaining(item);
   }
 
   getResolution(video: TrashedVideo): string {
@@ -144,6 +159,35 @@ export class RecycleBin implements OnInit, OnDestroy {
     }
   }
 
+  async restoreAudio(audio: TrashedAudio): Promise<void> {
+    const res = await this.recycleBinService.restoreAudio(audio.id);
+    if (res) {
+      this.showToast(`Restored "${audio.track.title}" to Music`);
+    } else {
+      this.showToast(`Could not restore track.`);
+    }
+  }
+
+  openPermanentDeleteAudioModal(audio: TrashedAudio): void {
+    this.activePermanentDeleteAudio.set(audio);
+  }
+
+  closePermanentDeleteAudioModal(): void {
+    this.activePermanentDeleteAudio.set(null);
+  }
+
+  async confirmPermanentDeleteAudio(): Promise<void> {
+    const item = this.activePermanentDeleteAudio();
+    if (!item) return;
+    this.closePermanentDeleteAudioModal();
+    const ok = await this.recycleBinService.permanentlyDeleteAudio(item.id);
+    if (ok) {
+      this.showToast(`Permanently deleted audio from device`);
+    } else {
+      this.showToast(`Could not delete audio. Storage permission may be required.`);
+    }
+  }
+
   async restoreFolder(folder: TrashedFolder): Promise<void> {
     const count = await this.recycleBinService.restoreFolder(folder.name);
     if (count > 0) {
@@ -183,7 +227,7 @@ export class RecycleBin implements OnInit, OnDestroy {
     this.closeEmptyBinModal();
     const count = await this.recycleBinService.emptyRecycleBin();
     if (count > 0) {
-      this.showToast(`Permanently emptied ${count} videos from device`);
+      this.showToast(`Permanently emptied ${count} items from device`);
     } else {
       this.showToast(`Could not empty Recycle Bin. Storage permission may be required.`);
     }

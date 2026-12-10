@@ -1,6 +1,7 @@
 package com.vidora.player;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
@@ -9,12 +10,14 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
-import androidx.activity.EdgeToEdge;
+import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.media3.common.util.UnstableApi;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -25,17 +28,20 @@ public class MainActivity extends BridgeActivity {
     public static boolean currentLightStatusBar = false;
     public static int currentNavBarHeightDp = 0;
     public static int currentStatusBarHeightDp = 0;
+    public static int currentSafeAreaLeftDp = 0;
+    public static int currentSafeAreaRightDp = 0;
+    private static volatile String pendingOpenRoute = null;
 
+    @Nullable
+    public static String consumePendingOpenRoute() {
+        String route = pendingOpenRoute;
+        pendingOpenRoute = null;
+        return route;
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        /*
-         * EdgeToEdge.enable() must be called FIRST, before registering plugins or
-         * initializing Capacitor. This is the modern backward-compatible replacement
-         * for manual window flag manipulation (LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES)
-         * and satisfies the Android 15 edge-to-edge Play Console requirement.
-         */
-        EdgeToEdge.enable(this);
-
         /*
          * Register custom native plugins before
          * Capacitor initializes the bridge.
@@ -47,11 +53,21 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(VideoVaultPlugin.class);
         registerPlugin(FeedbackPlugin.class);
         registerPlugin(ProblemReportPlugin.class);
+        registerPlugin(WhatsAppStatusPlugin.class);
+        registerPlugin(MusicPlayerPlugin.class);
 
         super.onCreate(savedInstanceState);
+        handleDeepLinkIntent(getIntent());
         Window window = getWindow();
         if (window != null) {
+            // Draw behind system bars via WindowCompat + theme attributes (values/styles.xml)
+            // without invoking androidx.activity.EdgeToEdge (whose EdgeToEdgeApi26/28/29/35
+            // helpers call deprecated setStatusBarColor/setNavigationBarColor/SHORT_EDGES).
             WindowCompat.setDecorFitsSystemWindows(window, false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setStatusBarContrastEnforced(false);
+                window.setNavigationBarContrastEnforced(true);
+            }
             AndroidCompatibility.applyDisplayCutoutMode(window);
         }
         AndroidCompatibility.logCompatibilitySummary(this);
@@ -61,18 +77,48 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDeepLinkIntent(intent);
+    }
+
+    private void handleDeepLinkIntent(Intent intent) {
+        if (intent == null) return;
+        String openRoute = intent.getStringExtra("openRoute");
+        if (openRoute != null && !openRoute.trim().isEmpty()) {
+            intent.removeExtra("openRoute");
+            String trimmed = openRoute.trim();
+            MusicPlayerPlugin musicPlugin = MusicPlayerPlugin.getInstance();
+            if (musicPlugin != null) {
+                musicPlugin.emitOpenRoute(trimmed);
+            } else {
+                pendingOpenRoute = trimmed;
+            }
+        }
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    @Override
     public void onResume() {
         super.onResume();
-        applyCurrentSystemBars(this);
+        Media3PlayerPlugin plugin = Media3PlayerPlugin.getInstance();
+        if (plugin == null || !plugin.isPlayerActive()) {
+            applyCurrentSystemBars(this);
+        }
         syncFontScale();
         applySystemBarsToWebView(currentNavBarHeightDp, currentStatusBarHeightDp);
     }
 
+    @OptIn(markerClass = UnstableApi.class)
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
-            applyCurrentSystemBars(this);
+            Media3PlayerPlugin plugin = Media3PlayerPlugin.getInstance();
+            if (plugin == null || !plugin.isPlayerActive()) {
+                applyCurrentSystemBars(this);
+            }
             applySystemBarsToWebView(currentNavBarHeightDp, currentStatusBarHeightDp);
         }
     }
@@ -85,6 +131,7 @@ public class MainActivity extends BridgeActivity {
         applySystemBarsToWebView(currentNavBarHeightDp, currentStatusBarHeightDp);
     }
 
+    @OptIn(markerClass = UnstableApi.class)
     @Override
     public void onUserLeaveHint() {
         super.onUserLeaveHint();
@@ -106,6 +153,7 @@ public class MainActivity extends BridgeActivity {
         handlePictureInPictureModeChanged(isInPictureInPictureMode);
     }
 
+    @OptIn(markerClass = UnstableApi.class)
     private void handlePictureInPictureModeChanged(boolean isInPictureInPictureMode) {
         Media3PlayerPlugin plugin = Media3PlayerPlugin.getInstance();
         if (plugin != null) {
@@ -138,7 +186,9 @@ public class MainActivity extends BridgeActivity {
                     if (density > 0) {
                         currentNavBarHeightDp = Math.round(bars.bottom / density);
                         currentStatusBarHeightDp = Math.round(bars.top / density);
-                        applySystemBarsToWebView(currentNavBarHeightDp, currentStatusBarHeightDp);
+                        currentSafeAreaLeftDp = Math.round(bars.left / density);
+                        currentSafeAreaRightDp = Math.round(bars.right / density);
+                        applySystemBarsToWebView(currentNavBarHeightDp, currentStatusBarHeightDp, currentSafeAreaLeftDp, currentSafeAreaRightDp);
                     }
                     return insets;
                 });
@@ -148,6 +198,10 @@ public class MainActivity extends BridgeActivity {
     }
 
     public void applySystemBarsToWebView(int navDp, int statusDp) {
+        applySystemBarsToWebView(navDp, statusDp, currentSafeAreaLeftDp, currentSafeAreaRightDp);
+    }
+
+    public void applySystemBarsToWebView(int navDp, int statusDp, int leftDp, int rightDp) {
         try {
             if (getBridge() != null && getBridge().getWebView() != null) {
                 getBridge().getWebView().post(() -> {
@@ -159,7 +213,13 @@ public class MainActivity extends BridgeActivity {
                                   + "document.documentElement.style.setProperty('--system-status-bar-height', '" + statusDp + "px');"
                                   + "document.documentElement.style.setProperty('--safe-area-top', '" + statusDp + "px');"
                                   + "document.documentElement.style.setProperty('--safe-area-inset-top', '" + statusDp + "px');"
-                                  + "document.documentElement.style.setProperty('--sat', '" + statusDp + "px');";
+                                  + "document.documentElement.style.setProperty('--sat', '" + statusDp + "px');"
+                                  + "document.documentElement.style.setProperty('--safe-area-left', '" + leftDp + "px');"
+                                  + "document.documentElement.style.setProperty('--safe-area-inset-left', '" + leftDp + "px');"
+                                  + "document.documentElement.style.setProperty('--sal', '" + leftDp + "px');"
+                                  + "document.documentElement.style.setProperty('--safe-area-right', '" + rightDp + "px');"
+                                  + "document.documentElement.style.setProperty('--safe-area-inset-right', '" + rightDp + "px');"
+                                  + "document.documentElement.style.setProperty('--sar', '" + rightDp + "px');";
                         getBridge().getWebView().evaluateJavascript(js, null);
                     } catch (Exception ignored) {}
                 });
