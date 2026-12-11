@@ -13,9 +13,9 @@ describe('AppInfoService', () => {
     expect(service).toBeTruthy();
   });
 
-  it('should return synced app version matching v1.2.3 Pro', () => {
-    expect(service.version()).toBe('1.2.3');
+  it('should return synced app version matching v1.2.4 Pro', () => {
+    expect(service.version()).toBe('1.2.4');
     expect(service.edition()).toBe('Pro');
-    expect(service.fullVersionBadge()).toBe('v1.2.3 Pro');
+    expect(service.fullVersionBadge()).toBe('v1.2.4 Pro');
   });
 });

@@ -140,7 +140,7 @@ function toTrackRef(track: MusicTrack): BackupTrackRef {
   providedIn: 'root'
 })
 export class MusicBackupService {
-  readonly appVersion = '1.2.3';
+  readonly appVersion = '1.2.4';
 
   /**
    * Builds a versioned, integrity-verified JSON manifest excluding raw audio binaries and secrets.
